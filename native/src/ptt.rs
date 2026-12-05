@@ -184,9 +184,12 @@ mod linux {
 
     /// One shortcut, "push-to-talk", bound through the portal; held while it's activated.
     pub async fn listen() -> ashpd::Result<()> {
-        // so the desktop knows it's hotaru (hotaru.desktop) and remembers the key
-        let _ = ashpd::register_host_app("hotaru".parse().expect("valid app id")).await;
-        let portal = GlobalShortcuts::new().await?;
+        // A D-Bus connection of its own. Registering as "hotaru" (so the desktop knows the app and
+        // remembers the key) changes who the portal thinks every call on that connection comes
+        // from; on the shared one, screen sharing's sessions then failed ("Invalid session").
+        let connection = ashpd::zbus::Connection::session().await?;
+        let _ = ashpd::register_host_app_with_connection(connection.clone(), "hotaru".parse().expect("valid app id")).await;
+        let portal = GlobalShortcuts::with_connection(connection).await?;
         let session = portal.create_session(Default::default()).await?;
         let key = KEY.lock().unwrap().clone();
         let trigger = (!key.starts_with("Mouse")).then(|| key.clone());
