@@ -2,7 +2,46 @@
 
 import { Theme } from "theme.slint";
 import { Member } from "types.slint";
-import { Icon, RowIcon, Btn, Check, AvatarView } from "widgets.slint";
+import { Icon, RowIcon, IconBtn, Btn, Check, AvatarView } from "widgets.slint";
+
+// a saved room in the sidebar: click it to go there, the x takes it off the list. Outlined like
+// a button, so the rooms read as separate things.
+export component SavedRoomRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    callback remove();
+    height: 28px;
+    border-width: 1px;
+    border-radius: Theme.radius;
+    border-color: Theme.line;
+    background: ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 5px;
+        spacing: 4px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.font;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: @image-url("icons/x.svg");
+                size: 16px;
+                hover-tint: Theme.danger;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
 
 export component MemberRow inherits Rectangle {
     in property <Member> member;
