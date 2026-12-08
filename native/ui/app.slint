@@ -7,7 +7,7 @@ import { ChatRow } from "chat.slint";
 import { PopOutWindow } from "popout.slint";
 import { CropDialog } from "crop.slint";
 import { JoinView } from "join.slint";
-import { MemberRow } from "members.slint";
+import { MemberRow, SavedRoomRow } from "members.slint";
 import { TileView, TabButton, SourceRow } from "stage.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
@@ -40,6 +40,18 @@ export component MainWindow inherits Window {
 
     // the room
     in property <bool> in-room;
+    in property <[string]> saved-rooms; // the other rooms we've been in, a line each (the sidebar)
+    callback switch-room(int); // leave this room for that row's
+    callback forget-room(int); // take that row's room off the list
+    callback saved-shown(); // the sidebar now shows the saved rooms
+    // the saved rooms' "Create room" / "Add room": like the start screen's, a room name makes a
+    // new room, a room link joins that room
+    in-out property <string> add-text;
+    in property <bool> add-is-link;
+    in property <string> add-error;
+    callback add-edited(string);
+    callback add-room(string);
+    property <bool> saved-view: false; // the sidebar: false = who's in this room, true = saved rooms
     in property <string> room-label;
     in property <[Member]> members;
     in property <[Tile]> tiles;
@@ -334,7 +346,7 @@ export component MainWindow inherits Window {
                                     overflow: elide;
                                     horizontal-stretch: 1;
                                 }
-                                // the room's own things up here: its link, the settings, leaving it
+                                // the room's own things up here: its link, the settings, and the sidebar's list: people / saved rooms
                                 VerticalLayout {
                                     alignment: center;
                                     IconBtn {
@@ -354,45 +366,23 @@ export component MainWindow inherits Window {
                                 }
                                 VerticalLayout {
                                     alignment: center;
-                                    leave-btn := IconBtn {
-                                        icon: @image-url("icons/leave.svg");
+                                    IconBtn {
+                                        // shows where a click goes: to the saved rooms, or back to the people
+                                        icon: root.saved-view ? @image-url("icons/users.svg") : @image-url("icons/door-open.svg");
                                         size: 16px;
-                                        tint: Theme.danger;
-                                        hover-tint: Theme.danger;
-                                        clicked => { leave-popup.show(); }
-                                    }
-                                }
-                            }
-                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
-                            leave-popup := PopupWindow {
-                                x: parent.width - 150px - 6px;
-                                y: parent.height + 2px;
-                                width: 150px;
-                                close-policy: close-on-click-outside;
-                                Rectangle {
-                                    background: Theme.popup;
-                                    border-width: 1px;
-                                    border-color: Theme.line;
-                                    border-radius: 3px;
-                                    drop-shadow-blur: 8px;
-                                    drop-shadow-color: #00000060;
-                                    VerticalLayout {
-                                        padding: 6px;
-                                        spacing: 5px;
-                                        Text { text: "Leave this room?"; color: Theme.text; font-size: Theme.font; horizontal-alignment: center; }
-                                        Btn {
-                                            text: "Leave room";
-                                            danger: true;
-                                            clicked => { leave-popup.close(); root.leave(); }
+                                        clicked => {
+                                            root.saved-view = !root.saved-view;
+                                            if root.saved-view { root.saved-shown(); }
                                         }
                                     }
                                 }
                             }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
                         }
                         HorizontalLayout {
                             padding-left: 10px;
                             Text {
-                                text: "IN THIS ROOM";
+                                text: root.saved-view ? "SAVED ROOMS" : "IN THIS ROOM";
                                 color: Theme.dim;
                                 font-size: 11px;
                                 font-weight: 600;
@@ -402,7 +392,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 3px; }
-                        ScrollView {
+                        if !root.saved-view: ScrollView {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 alignment: start;
@@ -411,6 +401,52 @@ export component MainWindow inherits Window {
                                     voice-volume(percent) => { root.voice-volume(m.id, percent); }
                                     toggle(what) => { root.person-toggle(m.id, what); }
                                     change-picture => { root.choose-avatar(); }
+                                }
+                            }
+                        }
+                        // the other rooms we've been in: click one to go there
+                        if root.saved-view: VerticalLayout {
+                            vertical-stretch: 1;
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 4px;
+                                    alignment: start;
+                                    if root.saved-rooms.length == 0: Text {
+                                        text: "Rooms you join are saved here.";
+                                        color: Theme.dim;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
+                                    for r[i] in root.saved-rooms: SavedRoomRow {
+                                        text: r;
+                                        clicked => { root.saved-view = false; root.switch-room(i); }
+                                        remove => { root.forget-room(i); }
+                                    }
+                                }
+                            }
+                            // a new room, or one a friend sent: the same as the start screen's
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 5px;
+                                Field {
+                                    text <=> root.add-text;
+                                    placeholder: "Room name or room link";
+                                    accepted => { root.add-room(root.add-text); }
+                                    edited(text) => { root.add-edited(text); }
+                                }
+                                Btn {
+                                    text: root.add-is-link ? "Add room" : "Create room";
+                                    clicked => { root.add-room(root.add-text); }
+                                }
+                                if root.add-error != "": Text {
+                                    text: root.add-error;
+                                    color: Theme.bad;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
                                 }
                             }
                         }

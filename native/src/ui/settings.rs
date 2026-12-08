@@ -238,6 +238,44 @@ pub(super) const RESOLUTIONS: [u32; 4] = [0, 1440, 1080, 720];
 
 pub(super) const FRAME_RATES: [u32; 2] = [60, 30];
 
+/// How many rooms the sidebar's Saved rooms keeps.
+const MAX_SAVED: usize = 20;
+
+/// A room we were in, for the Saved rooms list. The link holds the room's key (after the #), so it's
+/// kept in the settings file only, never shown.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SavedRoom {
+    pub(super) link: String,
+    /// the room's name ("" = it has none)
+    pub(super) label: String,
+    /// when we last joined it (`now_ms`)
+    pub(super) at: i64,
+}
+
+impl SavedRoom {
+    /// What a row of the Saved rooms says: "game-night · 2 h ago".
+    pub(super) fn describe(&self, now: i64) -> String {
+        let label = if self.label.is_empty() { "Unnamed room" } else { &self.label };
+        format!("{label} · {}", ago(now - self.at))
+    }
+}
+
+/// What makes two links the same room: the key after the # (the server in front may differ).
+pub(super) fn room_key(link: &str) -> &str {
+    link.split_once('#').map_or(link, |(_, key)| key)
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 d ago".
+fn ago(ms: i64) -> String {
+    let minutes = ms.max(0) / 60_000;
+    match minutes {
+        0 => "just now".to_string(),
+        1..=59 => format!("{minutes} min ago"),
+        60..=1439 => format!("{} h ago", minutes / 60),
+        _ => format!("{} d ago", minutes / 1440),
+    }
+}
+
 pub(super) struct Settings {
     pub(super) name: String,
     /// themes.rs: "dark", "light", "oled", "night", "aero"
@@ -245,6 +283,8 @@ pub(super) struct Settings {
     /// "": the theme's own; otherwise one of themes::ACCENTS
     pub(super) accent: String,
     pub(super) last_link: String,
+    /// the sidebar's Saved rooms: the newest first
+    pub(super) saved_rooms: Vec<SavedRoom>,
     /// someone's sound, by their name: (volume 0–1, muted)
     pub(super) volumes: HashMap<String, (f64, bool)>,
     /// how loud someone's voice plays, by their name: dB (see voice_gain)
@@ -311,6 +351,16 @@ impl Settings {
             theme: crate::themes::THEMES[crate::themes::index(saved["theme"].as_str().unwrap_or("dark"))].id.to_string(),
             accent: saved["accent"].as_str().filter(|a| crate::themes::valid_accent(a)).unwrap_or("").to_string(),
             last_link: saved["lastRoom"].as_str().unwrap_or("").to_string(),
+            saved_rooms: saved["savedRooms"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    let link = r["link"].as_str().filter(|l| !l.is_empty())?;
+                    Some(SavedRoom { link: link.to_string(), label: r["label"].as_str().unwrap_or("").to_string(), at: r["at"].as_i64().unwrap_or(0) })
+                })
+                .take(MAX_SAVED)
+                .collect(),
             volumes: saved["volumes"]
                 .as_object()
                 .map(|m| {
@@ -351,6 +401,24 @@ impl Settings {
         }
     }
 
+    /// We joined this room: it goes to the top of the list (a room already there moves up, even
+    /// if its link was written differently).
+    pub(super) fn remember_room(&mut self, link: &str, label: &str, now: i64) {
+        self.saved_rooms.retain(|r| room_key(&r.link) != room_key(link));
+        self.saved_rooms.insert(0, SavedRoom { link: link.to_string(), label: label.to_string(), at: now });
+        self.saved_rooms.truncate(MAX_SAVED);
+    }
+
+    /// Take a room off the list (it's saved again if we join it again).
+    pub(super) fn forget_room(&mut self, link: &str) {
+        self.saved_rooms.retain(|r| room_key(&r.link) != room_key(link));
+    }
+
+    /// The saved rooms except the one we're in (`current`: its link): the sidebar's list.
+    pub(super) fn saved_except(&self, current: &str) -> Vec<&SavedRoom> {
+        self.saved_rooms.iter().filter(|r| room_key(&r.link) != room_key(current)).collect()
+    }
+
     pub(super) fn save(&self) {
         let Some(path) = Self::path() else { return };
         let _ = std::fs::create_dir_all(path.parent().unwrap());
@@ -361,6 +429,7 @@ impl Settings {
             "theme": self.theme,
             "accent": self.accent,
             "lastRoom": self.last_link,
+            "savedRooms": self.saved_rooms.iter().map(|r| json!({ "link": r.link, "label": r.label, "at": r.at })).collect::<Vec<_>>(),
             "volumes": volumes,
             "voiceDb": self.voice_volumes,
             "voiceMuted": self.voice_muted,
@@ -382,5 +451,71 @@ impl Settings {
             },
         });
         let _ = std::fs::write(path, serde_json::to_string_pretty(&body).unwrap_or_default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> Settings {
+        Settings::load()
+    }
+
+    #[test]
+    fn saved_rooms_newest_first_without_repeats() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        s.remember_room("https://a.example/#one.AAAAAAAAAAAAAAAAAAAAAA", "one", 1);
+        s.remember_room("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB", "two", 2);
+        // the same room, reached through another server's link: moves up, no second row
+        s.remember_room("https://b.example/#one.AAAAAAAAAAAAAAAAAAAAAA", "one", 3);
+        let labels: Vec<_> = s.saved_rooms.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["one", "two"]);
+        assert_eq!(s.saved_rooms[0].at, 3);
+    }
+
+    #[test]
+    fn the_room_we_are_in_is_not_listed() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        s.remember_room("https://a.example/#one.AAAAAAAAAAAAAAAAAAAAAA", "one", 1);
+        s.remember_room("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB", "two", 2);
+        let others = s.saved_except("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB");
+        assert_eq!(others.len(), 1);
+        assert_eq!(others[0].label, "one");
+    }
+
+    #[test]
+    fn a_forgotten_room_is_gone() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        s.remember_room("https://a.example/#one.AAAAAAAAAAAAAAAAAAAAAA", "one", 1);
+        s.remember_room("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB", "two", 2);
+        s.forget_room("https://other.example/#one.AAAAAAAAAAAAAAAAAAAAAA");
+        assert_eq!(s.saved_rooms.len(), 1);
+        assert_eq!(s.saved_rooms[0].label, "two");
+    }
+
+    #[test]
+    fn saved_rooms_are_capped() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        for i in 0..MAX_SAVED + 5 {
+            s.remember_room(&format!("https://a.example/#room{i}.AAAAAAAAAAAAAAAAAAAAAA"), "", i as i64);
+        }
+        assert_eq!(s.saved_rooms.len(), MAX_SAVED);
+        assert_eq!(s.saved_rooms[0].at, (MAX_SAVED + 4) as i64);
+    }
+
+    #[test]
+    fn rows_say_how_long_ago() {
+        let room = SavedRoom { link: "x".into(), label: "game-night".into(), at: 0 };
+        assert_eq!(room.describe(30_000), "game-night · just now");
+        assert_eq!(room.describe(5 * 60_000), "game-night · 5 min ago");
+        assert_eq!(room.describe(3 * 3_600_000), "game-night · 3 h ago");
+        assert_eq!(room.describe(2 * 86_400_000), "game-night · 2 d ago");
+        let unnamed = SavedRoom { link: "x".into(), label: String::new(), at: 0 };
+        assert_eq!(unnamed.describe(0), "Unnamed room · just now");
     }
 }
