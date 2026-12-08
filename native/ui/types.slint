@@ -68,6 +68,9 @@ export struct ShareSource {
 export struct RoomRow {
     text: string,
     current: bool,
+    pinned: bool,
+    can-up: bool, // a pinned room above / below it to swap with
+    can-down: bool,
 }
 
 export struct Line {

@@ -50,6 +50,13 @@ export component MainWindow inherits Window {
     in property <[RoomRow]> saved-rooms;
     callback switch-room(int); // leave this room for that row's
     callback forget-room(int); // take that row's room off the list (ours: leave it)
+    callback pin-room(int, bool); // pin that row's room (to the top), or unpin it
+    callback move-room(int, int); // a pinned room one place up (-1) or down (1)
+    callback drop-room(int, int); // a room dragged from one place to another
+    // a room being dragged: which row, and how far (its rows are 32px apart, spacing included)
+    property <int> drag-from: -1;
+    property <length> drag-dy;
+    property <int> drag-to: max(0, min(root.saved-rooms.length - 1, root.drag-from + round(root.drag-dy / 32px)));
     callback saved-shown(); // the sidebar now shows the rooms
     // the + under the rooms: a room name makes a new room, a room link joins that room
     in-out property <bool> adding;
@@ -442,6 +449,7 @@ export component MainWindow inherits Window {
                             }
                             ScrollView {
                                 vertical-stretch: 1;
+                                Rectangle {
                                 VerticalLayout {
                                     padding-left: 8px;
                                     padding-right: 8px;
@@ -461,7 +469,51 @@ export component MainWindow inherits Window {
                                             root.saved-view = false;
                                         }
                                         remove => { root.forget-room(i); }
+                                        pinned: r.pinned;
+                                        can-up: r.can-up;
+                                        can-down: r.can-down;
+                                        pin(on) => { root.pin-room(i, on); }
+                                        move(by) => { root.move-room(i, by); }
+                                        dragged: root.drag-from == i;
+                                        drag(dy) => {
+                                            root.drag-from = i;
+                                            root.drag-dy = dy;
+                                        }
+                                        dropped(dy) => {
+                                            root.drag-dy = dy;
+                                            if root.drag-to != i { root.drop-room(i, root.drag-to); }
+                                            root.drag-from = -1;
+                                        }
                                     }
+                                }
+                                // while dragging: where it would land (a line), and the room itself under the mouse
+                                if root.drag-from >= 0: Rectangle {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    y: (root.drag-to > root.drag-from ? (root.drag-to + 1) * 32px - 3px : root.drag-to * 32px - 3px) + (root.drag-to == 0 && root.drag-to <= root.drag-from ? 2px : 0px);
+                                    height: 2px;
+                                    background: Theme.accent;
+                                }
+                                if root.drag-from >= 0: Rectangle {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    y: root.drag-from * 32px + root.drag-dy;
+                                    height: 28px;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: Theme.accent;
+                                    background: Theme.popup;
+                                    drop-shadow-blur: 6px;
+                                    drop-shadow-color: #00000060;
+                                    Text {
+                                        x: 8px;
+                                        width: parent.width - 16px;
+                                        text: root.saved-rooms[root.drag-from].text;
+                                        color: Theme.text;
+                                        font-size: Theme.font;
+                                        overflow: elide;
+                                    }
+                                }
                                 }
                             }
                         }

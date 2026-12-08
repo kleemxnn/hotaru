@@ -109,6 +109,18 @@ pub fn run_window() -> Result<()> {
         let view = view.clone();
         move |index| view.borrow_mut().forget_room(index)
     });
+    ui.on_pin_room({
+        let view = view.clone();
+        move |index, on| view.borrow_mut().pin_room(index, on)
+    });
+    ui.on_drop_room({
+        let view = view.clone();
+        move |from, to| view.borrow_mut().drop_room(from, to)
+    });
+    ui.on_move_room({
+        let view = view.clone();
+        move |index, by| view.borrow_mut().move_room(index, by)
+    });
 
     ui.on_send_chat({
         let view = view.clone();
@@ -677,11 +689,18 @@ impl View {
     fn show_saved(&self) {
         if let Some(ui) = self.ui.upgrade() {
             let now = now_ms();
-            let rows: Vec<RoomRow> = self
-                .settings
-                .saved_rooms
+            let rooms = &self.settings.saved_rooms;
+            let pinned = |i: usize| rooms.get(i).is_some_and(|r| r.pinned);
+            let rows: Vec<RoomRow> = rooms
                 .iter()
-                .map(|r| RoomRow { text: r.describe(now).into(), current: !self.link.is_empty() && room_key(&r.link) == room_key(&self.link) })
+                .enumerate()
+                .map(|(i, r)| RoomRow {
+                    text: r.describe(now).into(),
+                    current: !self.link.is_empty() && room_key(&r.link) == room_key(&self.link),
+                    pinned: r.pinned,
+                    can_up: r.pinned && i > 0 && pinned(i - 1),
+                    can_down: r.pinned && pinned(i + 1),
+                })
                 .collect();
             ui.set_saved_rooms(ModelRc::new(VecModel::from(rows)));
         }
@@ -737,6 +756,43 @@ impl View {
             self.command(Command::Leave);
         }
         self.show_saved();
+    }
+
+    /// Right-click on a row of the rooms: pin it to the top, or unpin it.
+    fn pin_room(&mut self, index: i32, pin: bool) {
+        let Ok(i) = usize::try_from(index) else { return };
+        self.settings.pin_room(i, pin);
+        self.settings.save();
+        self.show_saved();
+    }
+
+    /// A row of the rooms dragged to another place (pinned there, or back by its activity).
+    fn drop_room(&mut self, from: i32, to: i32) {
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else { return };
+        self.settings.drop_room(from, to);
+        self.settings.save();
+        self.show_saved();
+    }
+
+    /// Right-click on a pinned row: one place up or down among the pinned.
+    fn move_room(&mut self, index: i32, by: i32) {
+        let Ok(i) = usize::try_from(index) else { return };
+        self.settings.move_room(i, by);
+        self.settings.save();
+        self.show_saved();
+    }
+
+    /// A message in the room we're in: its place among the unpinned rooms (their order is by
+    /// activity). Saved when the order changes; otherwise with the next save.
+    pub(super) fn room_activity(&mut self, ts: i64) {
+        if self.link.is_empty() {
+            return;
+        }
+        let link = self.link.clone();
+        if self.settings.room_active(&link, ts) {
+            self.settings.save();
+            self.show_saved();
+        }
     }
 
     /// A row of the sidebar's rooms was clicked: there.
@@ -809,7 +865,10 @@ impl View {
                 }
                 self.refresh();
             }
-            Event::Chat { msg, mine } => self.add_chat(msg, mine),
+            Event::Chat { msg, mine } => {
+                self.room_activity(msg.ts);
+                self.add_chat(msg, mine)
+            }
             Event::Avatar { name, data } => {
                 match crate::preview::decode_thumb(&data) {
                     Some(picture) => self.avatars.insert(name, picture),

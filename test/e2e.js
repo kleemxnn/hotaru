@@ -654,15 +654,50 @@ frames[0].save('${dir}/dance.gif', save_all=True, append_images=frames[1:], dura
       await make('segunda');
       check('rooms: the name stays', await p.evaluate(() => myName) === 'Nova');
       await p.$eval('#roomsBtn', (b) => b.click());
-      const rows = () => p.$$eval('.room-row', (els) => els.map((e) => `${e.querySelector('span').textContent.split(' · ')[0]}${e.classList.contains('current') ? '*' : ''}`));
+      const rows = () => p.$$eval('.room-row', (els) => els.map((e) => `${e.querySelector('.pin') ? '^' : ''}${e.querySelector('span').textContent.split(' · ')[0]}${e.classList.contains('current') ? '*' : ''}`));
       check('rooms: newest first, ours marked', JSON.stringify(await rows()) === '["segunda*","primeira"]', JSON.stringify(await rows()));
-      await Promise.all([p.waitForNavigation(), p.$$eval('.room-row', (els) => els[1].click())]);
+      // right-click: pin to the top (pinned rooms stay first, whatever happens elsewhere)
+      const menuOn = async (i, what) => {
+        await p.$$eval('.room-row', (els, i) => els[i].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 50, clientY: 80 })), i);
+        await p.$eval(`#roomMenu [data-do="${what}"]`, (b) => b.click());
+      };
+      await menuOn(1, 'pin');
+      check('rooms: pinned to the top', JSON.stringify(await rows()) === '["^primeira","segunda*"]', JSON.stringify(await rows()));
+      await make('terceira');
+      await p.$eval('#roomsBtn', (b) => b.click());
+      check('rooms: a new room goes under the pinned ones', JSON.stringify(await rows()) === '["^primeira","terceira*","segunda"]', JSON.stringify(await rows()));
+      // the others go by activity: a message in segunda puts it above terceira
+      await Promise.all([p.waitForNavigation(), p.$$eval('.room-row', (els) => els[2].click())]);
+      await p.waitForFunction(() => joined, { timeout: 15000 });
+      await say(p, 'movimento');
+      await p.$eval('#roomsBtn', (b) => b.click());
+      check('rooms: the unpinned ones by their last message', JSON.stringify(await rows()) === '["^primeira","segunda*","terceira"]', JSON.stringify(await rows()));
+      await menuOn(2, 'pin');
+      await menuOn(1, 'up');
+      check('rooms: a pinned room moves up', JSON.stringify(await rows()) === '["^terceira","^primeira","segunda*"]', JSON.stringify(await rows()));
+      await menuOn(0, 'pin');
+      check('rooms: unpinned, back by its activity', JSON.stringify(await rows()) === '["^primeira","segunda*","terceira"]', JSON.stringify(await rows()));
+      // dragging: terceira (last) up to the top pins it there; dragged back down, it's unpinned
+      const dragRow = async (i, dy) => {
+        const box = await (await p.$$('.room-row'))[i].boundingBox();
+        const x = box.x + 40, y = box.y + box.height / 2;
+        await p.mouse.move(x, y);
+        await p.mouse.down();
+        for (let k = 1; k <= 8; k++) await p.mouse.move(x, y + (dy * k) / 8);
+        await p.mouse.up();
+        await sleep(200);
+      };
+      await dragRow(2, -64);
+      check('rooms: dragged to the top, pinned there', JSON.stringify(await rows()) === '["^terceira","^primeira","segunda*"]', JSON.stringify(await rows()));
+      await dragRow(0, 64);
+      check('rooms: dragged down past the pinned ones, unpinned again', JSON.stringify(await rows()) === '["^primeira","segunda*","terceira"]', JSON.stringify(await rows()));
+      await Promise.all([p.waitForNavigation(), p.$$eval('.room-row', (els) => els[0].click())]);
       await p.waitForFunction(() => joined, { timeout: 15000 });
       check('rooms: a row goes to that room', await p.evaluate(() => roomLabel) === 'primeira');
       await p.$eval('#roomsBtn', (b) => b.click());
       await Promise.all([p.waitForNavigation(), p.$eval('.room-row.current .icon-btn', (b) => b.click())]);
       await sleep(500);
-      check('rooms: its x leaves and forgets it', !(await p.evaluate(() => joined)) && JSON.stringify(await rows()) === '["segunda"]', JSON.stringify(await rows()));
+      check('rooms: its x leaves and forgets it', !(await p.evaluate(() => joined)) && JSON.stringify(await rows()) === '["segunda","terceira"]', JSON.stringify(await rows()));
       check('rooms: then no room, and the list stays', await p.$eval('#noRoom', (e) => !e.hidden && e.textContent.includes('Pick a room')));
       await ctx.close();
     }

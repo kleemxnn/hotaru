@@ -4,26 +4,78 @@ import { Theme } from "theme.slint";
 import { Member } from "types.slint";
 import { Icon, RowIcon, IconBtn, Btn, Check, AvatarView } from "widgets.slint";
 
-// a saved room in the sidebar: click it to go there, the x takes it off the list. Outlined like
-// a button, so the rooms read as separate things.
+// a saved room in the sidebar: click it to go there, the x takes it off the list; right-click:
+// pin it (to the top), move a pinned one. Outlined like a button, so the rooms read as separate
+// things.
 export component SavedRoomRow inherits Rectangle {
     in property <string> text;
     in property <bool> current; // the room we're in: marked, and its x leaves it
+    in property <bool> pinned;
+    in property <bool> can-up; // a pinned room above / below it (to swap with)
+    in property <bool> can-down;
     callback clicked();
     callback remove();
+    callback pin(bool);
+    callback move(int); // -1 up, 1 down
+    // dragged up or down (by how far from where the mouse went down), and let go
+    callback drag(length);
+    callback dropped(length);
+    in property <bool> dragged; // this one's being dragged: dimmed in its place
+    opacity: dragged ? 0.35 : 1;
+    property <bool> moved-far; // a drag, not a click
     height: 28px;
     border-width: 1px;
     border-radius: Theme.radius;
     border-color: current ? Theme.accent : Theme.line;
     background: ta.has-hover && !current ? Theme.button-hover-bg : Theme.button-bg;
-    ta := TouchArea {
-        mouse-cursor: root.current ? default : pointer;
-        clicked => { root.clicked(); }
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.pinned ? "Unpin" : "Pin to the top";
+                activated => { root.pin(!root.pinned); }
+            }
+            if root.can-up: MenuItem {
+                title: "Move up";
+                activated => { root.move(-1); }
+            }
+            if root.can-down: MenuItem {
+                title: "Move down";
+                activated => { root.move(1); }
+            }
+            MenuItem {
+                title: root.current ? "Leave and remove" : "Remove";
+                activated => { root.remove(); }
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: root.moved-far ? grabbing : root.current ? default : pointer;
+            pointer-event(e) => {
+                if e.button != PointerEventButton.left { return; }
+                if e.kind == PointerEventKind.down {
+                    root.moved-far = false;
+                } else if e.kind == PointerEventKind.up && root.moved-far {
+                    root.dropped(self.mouse-y - self.pressed-y);
+                }
+            }
+            moved => {
+                if self.pressed && (root.moved-far || abs(self.mouse-y - self.pressed-y) > 5px) {
+                    root.moved-far = true;
+                    root.drag(self.mouse-y - self.pressed-y);
+                }
+            }
+            clicked => {
+                if !root.moved-far { root.clicked(); }
+            }
+        }
     }
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: root.pinned ? 5px : 8px;
         padding-right: 5px;
         spacing: 4px;
+        if root.pinned: VerticalLayout {
+            alignment: center;
+            Icon { source: @image-url("icons/pin.svg"); width: 12px; height: 12px; tint: Theme.accent; }
+        }
         Text {
             text: root.text;
             color: Theme.text;

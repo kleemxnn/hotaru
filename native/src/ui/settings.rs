@@ -250,13 +250,23 @@ pub(super) struct SavedRoom {
     pub(super) label: String,
     /// when we last joined it (`now_ms`)
     pub(super) at: i64,
+    /// the newest message we saw in it (`now_ms`, 0 = none)
+    pub(super) active: i64,
+    /// kept at the top, in the order we put them
+    pub(super) pinned: bool,
 }
 
 impl SavedRoom {
-    /// What a row of the Saved rooms says: "game-night · 2 h ago".
+    /// Its last activity: the newest message we saw there (just going in doesn't count); a room
+    /// with no messages yet: when we were last in it.
+    pub(super) fn activity(&self) -> i64 {
+        if self.active > 0 { self.active } else { self.at }
+    }
+
+    /// What a row of the rooms list says: "game-night · 2 h ago".
     pub(super) fn describe(&self, now: i64) -> String {
         let label = if self.label.is_empty() { "Unnamed room" } else { &self.label };
-        format!("{label} · {}", ago(now - self.at))
+        format!("{label} · {}", ago(now - self.activity()))
     }
 }
 
@@ -358,7 +368,13 @@ impl Settings {
                 .flatten()
                 .filter_map(|r| {
                     let link = r["link"].as_str().filter(|l| !l.is_empty())?;
-                    Some(SavedRoom { link: link.to_string(), label: r["label"].as_str().unwrap_or("").to_string(), at: r["at"].as_i64().unwrap_or(0) })
+                    Some(SavedRoom {
+                        link: link.to_string(),
+                        label: r["label"].as_str().unwrap_or("").to_string(),
+                        at: r["at"].as_i64().unwrap_or(0),
+                        active: r["active"].as_i64().unwrap_or(0),
+                        pinned: r["pinned"].as_bool().unwrap_or(false),
+                    })
                 })
                 .take(MAX_SAVED)
                 .collect(),
@@ -402,12 +418,85 @@ impl Settings {
         }
     }
 
-    /// We joined this room: it goes to the top of the list (a room already there moves up, even
-    /// if its link was written differently).
+    /// The rooms list's order: the pinned ones first, as we put them; then the others by their
+    /// last activity, newest first.
+    fn sort_rooms(&mut self) {
+        let (mut pinned, mut others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.saved_rooms).into_iter().partition(|r| r.pinned);
+        others.sort_by_key(|r| std::cmp::Reverse(r.activity()));
+        pinned.append(&mut others);
+        self.saved_rooms = pinned;
+    }
+
+    /// We joined this room: in the list (once, even if its link was written differently), as
+    /// active now. Past the limit, the least active unpinned rooms go.
     pub(super) fn remember_room(&mut self, link: &str, label: &str, now: i64) {
-        self.saved_rooms.retain(|r| room_key(&r.link) != room_key(link));
-        self.saved_rooms.insert(0, SavedRoom { link: link.to_string(), label: label.to_string(), at: now });
-        self.saved_rooms.truncate(MAX_SAVED);
+        let old = self.saved_rooms.iter().position(|r| room_key(&r.link) == room_key(link)).map(|i| self.saved_rooms.remove(i));
+        let (active, pinned) = old.map_or((0, false), |r| (r.active, r.pinned));
+        self.saved_rooms.push(SavedRoom { link: link.to_string(), label: label.to_string(), at: now, active, pinned });
+        self.sort_rooms();
+        while self.saved_rooms.len() > MAX_SAVED {
+            match self.saved_rooms.iter().rposition(|r| !r.pinned) {
+                Some(i) => self.saved_rooms.remove(i),
+                None => self.saved_rooms.pop().unwrap(),
+            };
+        }
+    }
+
+    /// A message in this room (at `ts`): its activity. Whether the order changed.
+    pub(super) fn room_active(&mut self, link: &str, ts: i64) -> bool {
+        let Some(room) = self.saved_rooms.iter_mut().find(|r| room_key(&r.link) == room_key(link)) else { return false };
+        if ts <= room.active {
+            return false;
+        }
+        room.active = ts;
+        let before: Vec<String> = self.saved_rooms.iter().map(|r| r.link.clone()).collect();
+        self.sort_rooms();
+        self.saved_rooms.iter().map(|r| &r.link).ne(before.iter())
+    }
+
+    /// Pin a room (to the end of the pinned ones) or unpin it (back among the others).
+    pub(super) fn pin_room(&mut self, index: usize, pin: bool) {
+        let Some(room) = self.saved_rooms.get(index) else { return };
+        if room.pinned == pin {
+            return;
+        }
+        let mut room = self.saved_rooms.remove(index);
+        room.pinned = pin;
+        let after_pinned = self.saved_rooms.iter().take_while(|r| r.pinned).count();
+        self.saved_rooms.insert(after_pinned, room);
+        self.sort_rooms();
+    }
+
+    /// A room dragged from one place of the list to another (`to`: its place once dropped).
+    /// Among the pinned rooms, it's pinned there. Right under them: a pinned room stays pinned
+    /// (the last one), and an unpinned one gets pinned if that's higher than its activity would
+    /// put it. Further down it's unpinned, back to its place by activity.
+    pub(super) fn drop_room(&mut self, from: usize, to: usize) {
+        if from >= self.saved_rooms.len() {
+            return;
+        }
+        let mut room = self.saved_rooms.remove(from);
+        let pinned = self.saved_rooms.iter().take_while(|r| r.pinned).count();
+        let natural = pinned + self.saved_rooms.iter().filter(|r| !r.pinned && r.activity() > room.activity()).count();
+        let to = to.min(self.saved_rooms.len());
+        if to < pinned || (to == pinned && (room.pinned || to < natural)) {
+            room.pinned = true;
+            self.saved_rooms.insert(to, room);
+        } else {
+            room.pinned = false;
+            self.saved_rooms.push(room);
+            self.sort_rooms();
+        }
+    }
+
+    /// A pinned room one place up (-1) or down (1) among the pinned ones.
+    pub(super) fn move_room(&mut self, index: usize, by: i32) {
+        let other = if by < 0 { index.checked_sub(1) } else { Some(index + 1) };
+        let Some(other) = other else { return };
+        let both_pinned = |i: usize| self.saved_rooms.get(i).is_some_and(|r| r.pinned);
+        if both_pinned(index) && both_pinned(other) {
+            self.saved_rooms.swap(index, other);
+        }
     }
 
     /// Take a room off the list (it's saved again if we join it again).
@@ -425,7 +514,7 @@ impl Settings {
             "theme": self.theme,
             "accent": self.accent,
             "lastRoom": self.last_link,
-            "savedRooms": self.saved_rooms.iter().map(|r| json!({ "link": r.link, "label": r.label, "at": r.at })).collect::<Vec<_>>(),
+            "savedRooms": self.saved_rooms.iter().map(|r| json!({ "link": r.link, "label": r.label, "at": r.at, "active": r.active, "pinned": r.pinned })).collect::<Vec<_>>(),
             "volumes": volumes,
             "voiceDb": self.voice_volumes,
             "voiceMuted": self.voice_muted,
@@ -494,13 +583,70 @@ mod tests {
     }
 
     #[test]
+    fn pinned_first_in_our_order_then_by_activity() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        let link = |n: &str| format!("https://a.example/#{n}.AAAAAAAAAAAAAAAAAAAAAA");
+        for (i, n) in ["a", "b", "c", "d"].iter().enumerate() {
+            s.remember_room(&link(n), n, i as i64 * 10);
+        }
+        let order = |s: &Settings| s.saved_rooms.iter().map(|r| r.label.clone()).collect::<Vec<_>>().join("");
+        assert_eq!(order(&s), "dcba", "newest first");
+        assert!(s.room_active(&link("a"), 100), "a message moves a room up");
+        assert_eq!(order(&s), "adcb");
+        assert!(!s.room_active(&link("a"), 50), "an older message changes nothing");
+        s.pin_room(3, true); // b
+        assert_eq!(order(&s), "badc");
+        s.pin_room(3, true); // c, after b
+        assert_eq!(order(&s), "bcad", "pinned first, in the order they were pinned");
+        s.move_room(1, -1);
+        assert_eq!(order(&s), "cbad", "moved up among the pinned");
+        s.move_room(1, 1);
+        assert_eq!(order(&s), "cbad", "not past the pinned ones");
+        assert!(!s.room_active(&link("d"), 1000) || order(&s) == "cbda", "activity never passes a pinned room");
+        assert_eq!(order(&s), "cbda");
+        s.remember_room(&link("b"), "b", 2000);
+        assert!(s.saved_rooms[1].pinned && s.saved_rooms[1].label == "b", "joining again keeps it pinned, in place");
+        s.pin_room(0, false);
+        assert_eq!(order(&s), "bdac", "unpinned: back by its activity");
+    }
+
+    #[test]
+    fn dragging_rooms() {
+        let mut s = settings();
+        s.saved_rooms.clear();
+        let link = |n: &str| format!("https://a.example/#{n}.AAAAAAAAAAAAAAAAAAAAAA");
+        for (i, n) in ["a", "b", "c", "d"].iter().enumerate() {
+            s.remember_room(&link(n), n, i as i64 * 10);
+        }
+        let order = |s: &Settings| {
+            s.saved_rooms.iter().map(|r| format!("{}{}", if r.pinned { "^" } else { "" }, r.label)).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(order(&s), "d c b a");
+        s.drop_room(2, 0);
+        assert_eq!(order(&s), "^b d c a", "dragged to the top: pinned there");
+        s.drop_room(1, 1);
+        assert_eq!(order(&s), "^b d c a", "dropped where it was: nothing changes");
+        s.drop_room(3, 3);
+        assert_eq!(order(&s), "^b d c a", "among the others: they go by activity");
+        s.drop_room(3, 0);
+        assert_eq!(order(&s), "^a ^b d c", "above a pinned one: pinned, first");
+        s.drop_room(0, 1);
+        assert_eq!(order(&s), "^b ^a d c", "the pinned ones in the order we drag them");
+        s.drop_room(0, 3);
+        assert_eq!(order(&s), "^a d c b", "dragged down among the others: unpinned, by its activity");
+        s.drop_room(2, 1);
+        assert_eq!(order(&s), "^a ^c d b", "right under the pinned ones, higher than its activity: pinned");
+    }
+
+    #[test]
     fn rows_say_how_long_ago() {
-        let room = SavedRoom { link: "x".into(), label: "game-night".into(), at: 0 };
+        let room = SavedRoom { link: "x".into(), label: "game-night".into(), at: 0, active: 0, pinned: false };
         assert_eq!(room.describe(30_000), "game-night · just now");
         assert_eq!(room.describe(5 * 60_000), "game-night · 5 min ago");
         assert_eq!(room.describe(3 * 3_600_000), "game-night · 3 h ago");
         assert_eq!(room.describe(2 * 86_400_000), "game-night · 2 d ago");
-        let unnamed = SavedRoom { link: "x".into(), label: String::new(), at: 0 };
+        let unnamed = SavedRoom { link: "x".into(), label: String::new(), at: 0, active: 0, pinned: false };
         assert_eq!(unnamed.describe(0), "Unnamed room · just now");
     }
 }
