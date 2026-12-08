@@ -94,11 +94,16 @@ function startNative(link, name) {
     page.on('pageerror', (e) => console.log(`  [${name} pageerror] ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`  [${name} console.error] ${m.text()}`); });
     await page.evaluateOnNewDocument(fakeDisplay);
+    // no start screen: the name is saved beforehand (asked only on a first visit); a link
+    // joins its room, and without one the sidebar's + makes a new room
+    await page.evaluateOnNewDocument((n) => { localStorage.setItem('telinha-name', n); sessionStorage.setItem('hotaru-stay-out', '1'); }, name);
     await page.goto(url);
-    await page.$eval('#nameInput', (e, n) => { e.value = n; }, name);
-    if (room) await page.$eval('#roomInput', (e, n) => { e.value = n; }, room);
-    await page.$eval('#joinBtn', (b) => b.click());
-    await page.waitForSelector('#app', { visible: true });
+    if (!url.includes('#')) {
+      await page.$eval('#addRoomBtn', (b) => b.click());
+      if (room) await page.$eval('#addInput', (e, n) => { e.value = n; }, room);
+      await Promise.all([page.waitForNavigation(), page.$eval('#addBtn', (b) => b.click())]);
+    }
+    await page.waitForFunction(() => joined, { timeout: 15000 });
     return page;
   };
   const members = (p) => p.$$eval('.member:not(.self)', (els) => els.map((e) => `${e.querySelector('.name').textContent}:${e.className}`));

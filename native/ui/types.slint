@@ -64,6 +64,12 @@ export struct ShareSource {
     screen: bool,
 }
 
+// a row of the sidebar's rooms: "game-night · 2 h ago", and whether we're in it
+export struct RoomRow {
+    text: string,
+    current: bool,
+}
+
 export struct Line {
     time: string,
     name: string,

@@ -52,9 +52,12 @@ pub fn run_window() -> Result<()> {
     let ui = MainWindow::new()?;
     let settings = Settings::load();
     crate::themes::apply(&ui, &settings.theme, &settings.accent);
-    ui.set_name_input(settings.name.clone().into());
-    ui.set_room_input(settings.last_link.clone().into());
-    ui.set_room_is_link(looks_like_link(&settings.last_link));
+    // the first start: no name yet, so we ask (the computer's user name if left empty)
+    let asking_name = settings.name.trim().is_empty();
+    ui.set_asking_name(asking_name);
+    ui.set_suggested_name(default_name().into());
+    ui.set_name_edit(settings.name.clone().into());
+    ui.set_my_saved_name(settings.name.clone().into());
 
     crate::ptt::init(runtime.handle().clone());
     if settings.media.push_to_talk {
@@ -63,25 +66,21 @@ pub fn run_window() -> Result<()> {
     let view = Rc::new(RefCell::new(View::new(&ui, settings, runtime.handle().clone())));
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
 
-    ui.on_room_edited({
-        let ui = ui.as_weak();
-        move |text| {
-            if let Some(ui) = ui.upgrade() {
-                ui.set_room_is_link(looks_like_link(&text));
-            }
+    // the room that closed on us (the server unreachable…): again
+    ui.on_retry({
+        let view = view.clone();
+        move || {
+            let link = view.borrow().link.clone();
+            view.borrow_mut().go_to(link);
         }
     });
-
-    ui.on_join({
-        let (ui_weak, view, handle) = (ui.as_weak(), view.clone(), runtime.handle().clone());
-        move |name, room| {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let link = if looks_like_link(&room) { room.trim().to_string() } else { new_room_link(room.trim()) };
-            join_room(&ui, &view, &handle, &name, link);
-        }
+    // Settings → Profile: a new name; in a room, we come back in under it
+    ui.on_name_changed({
+        let view = view.clone();
+        move |name| view.borrow_mut().rename(&name)
     });
 
-    // a row of the sidebar's Saved rooms: leave this room, then join that one
+    // a row of the sidebar's rooms: leave this room, then join that one
     ui.on_switch_room({
         let view = view.clone();
         move |index| view.borrow_mut().switch_room(index)
@@ -345,13 +344,35 @@ pub fn run_window() -> Result<()> {
         move || view.borrow_mut().paste_files()
     });
 
+    view.borrow().show_saved();
+    ui.on_name_chosen({
+        let (ui_weak, view, handle) = (ui.as_weak(), view.clone(), runtime.handle().clone());
+        move |name| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let name = truncate(name.trim(), 32);
+            let name = if name.is_empty() { default_name() } else { name };
+            {
+                let mut v = view.borrow_mut();
+                v.settings.name = name.clone();
+                v.settings.save();
+            }
+            ui.set_name_edit(name.clone().into());
+            ui.set_my_saved_name(name.into());
+            ui.set_asking_name(false);
+            open_last_room(&ui, &view, &handle);
+        }
+    });
+    if !asking_name {
+        open_last_room(&ui, &view, runtime.handle());
+    }
+
     ui.run()?;
     // the room gets a moment to say goodbye (close connections, stop sharing)
     runtime.shutdown_timeout(Duration::from_millis(500));
     Ok(())
 }
 
-/// Join the room at `link` (from the start screen's Join button or a row of the sidebar's Saved rooms).
+/// Join the room at `link` (at startup, the sidebar's + or a row of its rooms).
 fn join_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime::Handle, name: &str, link: String) {
     let name = truncate(name.trim(), 32);
     let name = if name.is_empty() { "anon".to_string() } else { name };
@@ -363,6 +384,7 @@ fn join_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime:
         }
     };
     ui.set_join_error("".into());
+    ui.set_can_retry(false);
     ui.set_joining(true);
     {
         let mut v = view.borrow_mut();
@@ -387,6 +409,25 @@ fn join_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime:
             frontend.event(Event::Closed { reason: format!("{e:#}") });
         }
     });
+}
+
+/// No start screen: straight into the room we were last in (or the newest saved one), if any.
+fn open_last_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime::Handle) {
+    let (first, name) = {
+        let v = view.borrow();
+        let last = &v.settings.last_link;
+        let first = if !last.is_empty() { Some(last.clone()) } else { v.settings.saved_rooms.first().map(|r| r.link.clone()) };
+        (first, v.settings.name.clone())
+    };
+    if let Some(link) = first {
+        join_room(ui, view, handle, &name, link);
+    }
+}
+
+/// The first start's name box left empty: the computer's user name.
+fn default_name() -> String {
+    let name = truncate(crate::util::user_name().unwrap_or_default().trim(), 32);
+    if name.is_empty() { "anon".to_string() } else { name }
 }
 
 fn looks_like_link(text: &str) -> bool {
@@ -632,57 +673,94 @@ impl View {
         self.refresh();
     }
 
-    /// The sidebar's Saved rooms: the ones except the room we're in.
+    /// The sidebar's rooms: every saved one, newest first, the one we're in marked.
     fn show_saved(&self) {
         if let Some(ui) = self.ui.upgrade() {
             let now = now_ms();
-            let rows: Vec<SharedString> = self.settings.saved_except(&self.link).iter().map(|r| r.describe(now).into()).collect();
+            let rows: Vec<RoomRow> = self
+                .settings
+                .saved_rooms
+                .iter()
+                .map(|r| RoomRow { text: r.describe(now).into(), current: !self.link.is_empty() && room_key(&r.link) == room_key(&self.link) })
+                .collect();
             ui.set_saved_rooms(ModelRc::new(VecModel::from(rows)));
         }
     }
 
-    /// "Create room" / "Add room" under the saved rooms: a room name makes a new room, a link joins
-    /// that room (as on the start screen); either way we leave this one for it.
-    fn add_room(&mut self, text: &str) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        if self.pending_join.is_some() {
+    /// To the room at `link`: in a room, leave it first (`Event::Closed` then joins the other one,
+    /// since a room closes on its own threads); otherwise straight there.
+    fn go_to(&mut self, link: String) {
+        if self.pending_join.is_some() || link.is_empty() {
+            return; // already on our way
+        }
+        if self.commands.is_some() {
+            self.pending_join = Some(link);
+            self.command(Command::Leave);
             return;
         }
+        let (name, runtime) = (self.settings.name.clone(), self.runtime.clone());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(view) = VIEW.with(|v| v.borrow().clone()) else { return };
+            let Some(ui) = view.borrow().ui.upgrade() else { return };
+            join_room(&ui, &view, &runtime, &name, link);
+        });
+    }
+
+    /// The + under the rooms: a room name makes a new room, a link joins that room.
+    fn add_room(&mut self, text: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
         let text = text.trim();
         let link = if looks_like_link(text) { text.to_string() } else { new_room_link(text) };
         if let Err(e) = Room::from_link(&link) {
             ui.set_add_error(format!("{e:#}").into());
-        } else if room_key(&link) == room_key(&self.link) {
+        } else if self.commands.is_some() && room_key(&link) == room_key(&self.link) {
             ui.set_add_error("You're already in this room.".into());
         } else {
             ui.set_add_error("".into());
             ui.set_add_text("".into());
             ui.set_add_is_link(false);
-            self.pending_join = Some(link);
-            self.command(Command::Leave);
+            ui.set_adding(false);
+            ui.set_saved_view(false);
+            self.go_to(link);
         }
     }
 
-    /// The x of a row of the sidebar's Saved rooms: take that room off the list.
+    /// The x of a row of the sidebar's rooms: off the list; the one we're in, we also leave.
     fn forget_room(&mut self, index: i32) {
-        let link = usize::try_from(index).ok().and_then(|i| self.settings.saved_except(&self.link).get(i).map(|r| r.link.clone()));
-        if let Some(link) = link {
-            self.settings.forget_room(&link);
-            self.settings.save();
-            self.show_saved();
+        let Some(link) = usize::try_from(index).ok().and_then(|i| self.settings.saved_rooms.get(i).map(|r| r.link.clone())) else { return };
+        self.settings.forget_room(&link);
+        if room_key(&link) == room_key(&self.settings.last_link) {
+            self.settings.last_link.clear(); // not back in it next time
+        }
+        self.settings.save();
+        if self.commands.is_some() && room_key(&link) == room_key(&self.link) {
+            self.command(Command::Leave);
+        }
+        self.show_saved();
+    }
+
+    /// A row of the sidebar's rooms was clicked: there.
+    fn switch_room(&mut self, index: i32) {
+        if let Some(link) = usize::try_from(index).ok().and_then(|i| self.settings.saved_rooms.get(i).map(|r| r.link.clone())) {
+            self.go_to(link);
         }
     }
 
-    /// A row of the sidebar's Saved rooms was clicked: leave this room; `Event::Closed` then
-    /// joins the other one (a room closes on its own threads, so it can't be done in one step).
-    fn switch_room(&mut self, index: i32) {
-        if self.pending_join.is_some() {
-            return; // already on our way
+    /// Settings → Profile: a new name, saved; in a room, we leave and come back in under it.
+    fn rename(&mut self, name: &str) {
+        let name = truncate(name.trim(), 32);
+        if name.is_empty() || name == self.settings.name {
+            return;
         }
-        let link = usize::try_from(index).ok().and_then(|i| self.settings.saved_except(&self.link).get(i).map(|r| r.link.clone()));
-        if let Some(link) = link {
-            self.pending_join = Some(link);
-            self.command(Command::Leave);
+        self.settings.name = name.clone();
+        self.settings.save();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_my_saved_name(name.clone().into());
+            ui.set_name_edit(name.into());
+        }
+        if self.commands.is_some() {
+            let link = self.link.clone();
+            self.go_to(link);
         }
     }
 
@@ -925,9 +1003,9 @@ impl View {
                 self.typing.clear();
                 self.show_typing();
                 if let Some(link) = self.pending_join.take() {
-                    // on to the other room, without showing the start screen in between; after
-                    // this event, once the view is free again
-                    let (name, runtime) = (self.my_name.clone(), self.runtime.clone());
+                    // on to the other room, without "no room" in between; after this event, once
+                    // the view is free again
+                    let (name, runtime) = (self.settings.name.clone(), self.runtime.clone());
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(view) = VIEW.with(|v| v.borrow().clone()) else { return };
                         let Some(ui) = view.borrow().ui.upgrade() else { return };
@@ -936,7 +1014,10 @@ impl View {
                     return;
                 }
                 ui.set_in_room(false);
+                self.close_popouts();
+                self.show_saved();
                 if reason != "left" {
+                    ui.set_can_retry(true);
                     ui.set_join_error(upper_first(&reason).into());
                 }
             }

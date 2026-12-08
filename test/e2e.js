@@ -37,11 +37,16 @@ async function openPage(browser, url, name, roomName) {
   page.on('pageerror', (e) => console.log(`  [${name} pageerror] ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') console.log(`  [${name} console] ${m.text()}`); });
   await page.evaluateOnNewDocument(fakeDisplay);
+  // no start screen: the name is saved beforehand (asked only on a first visit); a link
+  // joins its room, and without one the sidebar's + makes a new room
+  await page.evaluateOnNewDocument((n) => { localStorage.setItem('telinha-name', n); sessionStorage.setItem('hotaru-stay-out', '1'); }, name);
   await page.goto(url);
-  await page.$eval('#nameInput', (e, n) => { e.value = n; }, name);
-  if (roomName) await page.type('#roomInput', roomName);
-  await page.click('#joinBtn');
-  await page.waitForSelector('#app', { visible: true, timeout: 5000 });
+  if (!url.includes('#')) {
+    await page.$eval('#addRoomBtn', (b) => b.click());
+    if (roomName) await page.$eval('#addInput', (e, n) => { e.value = n; }, roomName);
+    await Promise.all([page.waitForNavigation(), page.$eval('#addBtn', (b) => b.click())]);
+  }
+  await page.waitForFunction(() => joined, { timeout: 15000 });
   return page;
 }
 
@@ -625,6 +630,41 @@ frames[0].save('${dir}/dance.gif', save_all=True, append_images=frames[1:], dura
       check('history: Lucas brings it to Pedro', !!(await until(async () => (await msgs(p)).some((m) => m.text.includes('isso fica salvo')))), JSON.stringify(await msgs(p)));
       await h2.close();
       await other.close();
+    }
+
+    // 8c. No start screen: a first visit asks only for a name; the sidebar keeps the rooms we were in
+    // (newest first, ours marked), a row goes there, its x leaves and forgets it, and with no room
+    // the page says how to get one.
+    {
+      const ctx = await browser.createBrowserContext();
+      const p = await ctx.newPage();
+      await p.evaluateOnNewDocument(fakeDisplay);
+      await p.goto(BASE);
+      check('rooms: a first visit asks for a name', await p.$eval('#join', (e) => getComputedStyle(e).display !== 'none'));
+      await p.type('#nameInput', 'Nova');
+      await p.click('#joinBtn');
+      check('rooms: then no room yet, and how to make one', await p.$eval('#noRoom', (e) => !e.hidden && e.textContent.includes('+')));
+      const make = async (label) => {
+        await p.$eval('#addRoomBtn', (b) => b.click());
+        await p.$eval('#addInput', (e, n) => { e.value = n; }, label);
+        await Promise.all([p.waitForNavigation(), p.$eval('#addBtn', (b) => b.click())]);
+        await p.waitForFunction(() => joined, { timeout: 15000 });
+      };
+      await make('primeira');
+      await make('segunda');
+      check('rooms: the name stays', await p.evaluate(() => myName) === 'Nova');
+      await p.$eval('#roomsBtn', (b) => b.click());
+      const rows = () => p.$$eval('.room-row', (els) => els.map((e) => `${e.querySelector('span').textContent.split(' · ')[0]}${e.classList.contains('current') ? '*' : ''}`));
+      check('rooms: newest first, ours marked', JSON.stringify(await rows()) === '["segunda*","primeira"]', JSON.stringify(await rows()));
+      await Promise.all([p.waitForNavigation(), p.$$eval('.room-row', (els) => els[1].click())]);
+      await p.waitForFunction(() => joined, { timeout: 15000 });
+      check('rooms: a row goes to that room', await p.evaluate(() => roomLabel) === 'primeira');
+      await p.$eval('#roomsBtn', (b) => b.click());
+      await Promise.all([p.waitForNavigation(), p.$eval('.room-row.current .icon-btn', (b) => b.click())]);
+      await sleep(500);
+      check('rooms: its x leaves and forgets it', !(await p.evaluate(() => joined)) && JSON.stringify(await rows()) === '["segunda"]', JSON.stringify(await rows()));
+      check('rooms: then no room, and the list stays', await p.$eval('#noRoom', (e) => !e.hidden && e.textContent.includes('Pick a room')));
+      await ctx.close();
     }
 
     // 9. Wrong secret = different room, sees nobody

@@ -6,18 +6,17 @@ import { ScrollView, Palette } from "std-widgets.slint";
 import { ChatRow } from "chat.slint";
 import { PopOutWindow } from "popout.slint";
 import { CropDialog } from "crop.slint";
-import { JoinView } from "join.slint";
 import { MemberRow, SavedRoomRow } from "members.slint";
 import { TileView, TabButton, SourceRow } from "stage.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
-import { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar } from "types.slint";
+import { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow } from "types.slint";
 import { RowIcon, Btn, Segments, Check, Swatches, PickRow, IconBtn, Field, ColorPicker, AvatarView, TabBar, ToolBtn, Icon } from "widgets.slint";
 
 // for src/ui
 export { Theme } from "theme.slint";
 export { PopOutWindow } from "popout.slint";
-export { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar } from "types.slint";
+export { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow } from "types.slint";
 
 export component MainWindow inherits Window {
     title: in-room ? "hotaru — " + room-label : "hotaru";
@@ -29,29 +28,38 @@ export component MainWindow inherits Window {
     background: Theme.window-bg;
     default-font-size: Theme.font;
 
-    // start screen
-    in-out property <string> name-input;
-    in-out property <string> room-input;
+    // the first start only: a name before anything else (then: Settings → Profile)
+    in-out property <bool> asking-name;
+    in property <string> suggested-name; // the computer's user name, as the box's placeholder
+    callback name-chosen(string);
+
+    // your name (Settings → Profile): as typed, and as saved
+    in-out property <string> name-edit;
+    in property <string> my-saved-name;
+    callback name-changed(string);
+
+    // no room (none saved yet, we left one, or it closed): why, and trying that room again
     in property <string> join-error;
     in property <bool> joining;
-    in property <bool> room-is-link;
-    callback room-edited(string);
-    callback join(string, string);
+    in property <bool> can-retry;
+    callback retry();
 
     // the room
     in property <bool> in-room;
-    in property <[string]> saved-rooms; // the other rooms we've been in, a line each (the sidebar)
+    // the sidebar's rooms: the ones we've been in (newest first), ours marked
+    in property <[RoomRow]> saved-rooms;
     callback switch-room(int); // leave this room for that row's
-    callback forget-room(int); // take that row's room off the list
-    callback saved-shown(); // the sidebar now shows the saved rooms
-    // the saved rooms' "Create room" / "Add room": like the start screen's, a room name makes a
-    // new room, a room link joins that room
+    callback forget-room(int); // take that row's room off the list (ours: leave it)
+    callback saved-shown(); // the sidebar now shows the rooms
+    // the + under the rooms: a room name makes a new room, a room link joins that room
+    in-out property <bool> adding;
     in-out property <string> add-text;
     in property <bool> add-is-link;
     in property <string> add-error;
     callback add-edited(string);
     callback add-room(string);
-    property <bool> saved-view: false; // the sidebar: false = who's in this room, true = saved rooms
+    in-out property <bool> saved-view: false; // the sidebar: false = who's in this room, true = rooms
+    property <bool> show-rooms: root.saved-view || !root.in-room;
     in property <string> room-label;
     in property <[Member]> members;
     in property <[Tile]> tiles;
@@ -252,27 +260,10 @@ export component MainWindow inherits Window {
     width: root.width;
     height: root.height - root.bar;
 
-    JoinView {
-        visible: !root.in-room;
-        name <=> root.name-input;
-        room <=> root.room-input;
-        error: root.join-error;
-        busy: root.joining;
-        is-link: root.room-is-link;
-        update-version: root.update-dismissed ? "" : root.update-version;
-        update-status: root.update-status;
-        update-busy: root.update-busy;
-        update-now => { root.update-now(); }
-        update-later => { root.update-dismissed = true; }
-        room-edited(text) => { root.room-edited(text); }
-        join => { root.join(root.name-input, root.room-input); }
-        open-settings => { root.open-settings(); }
-    }
 
     // Ctrl+Shift+M mutes, Ctrl+Shift+D deafens, wherever the focus is in the room; Ctrl+V with
     // files or a picture on the clipboard shares them (before the chat box would paste text)
     FocusScope {
-        visible: root.in-room;
         capture-key-released(event) => {
             if root.push-to-talk { root.ptt-key-event(event.text, false); }
             reject
@@ -337,17 +328,17 @@ export component MainWindow inherits Window {
                                 padding-left: 10px;
                                 padding-right: 10px;
                                 spacing: 4px;
-                                RowIcon { source: @image-url("icons/lock.svg"); }
+                                if root.in-room: RowIcon { source: @image-url("icons/lock.svg"); }
                                 Text {
-                                    text: root.room-label;
+                                    text: root.in-room ? root.room-label : "hotaru";
                                     font-weight: 600;
                                     color: Theme.text;
                                     vertical-alignment: center;
                                     overflow: elide;
                                     horizontal-stretch: 1;
                                 }
-                                // the room's own things up here: its link, the settings, and the sidebar's list: people / saved rooms
-                                VerticalLayout {
+                                // the room's own things up here: its link, the settings, and the sidebar's list: people / rooms
+                                if root.in-room: VerticalLayout {
                                     alignment: center;
                                     IconBtn {
                                         icon: root.copied ? @image-url("icons/check.svg") : @image-url("icons/link.svg");
@@ -364,12 +355,13 @@ export component MainWindow inherits Window {
                                         clicked => { root.open-settings(); }
                                     }
                                 }
-                                VerticalLayout {
+                                if root.in-room: VerticalLayout {
                                     alignment: center;
                                     IconBtn {
-                                        // shows where a click goes: to the saved rooms, or back to the people
-                                        icon: root.saved-view ? @image-url("icons/users.svg") : @image-url("icons/door-open.svg");
+                                        // shows where a click goes: to the rooms, or back to the people
+                                        icon: root.saved-view ? @image-url("icons/users.svg") : @image-url("icons/bookmark.svg");
                                         size: 16px;
+                                        tint: root.saved-view ? Theme.accent : Theme.dim;
                                         clicked => {
                                             root.saved-view = !root.saved-view;
                                             if root.saved-view { root.saved-shown(); }
@@ -381,18 +373,34 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             padding-left: 10px;
+                            padding-right: 8px;
                             Text {
-                                text: root.saved-view ? "SAVED ROOMS" : "IN THIS ROOM";
+                                text: root.show-rooms ? "ROOMS" : "IN THIS ROOM";
                                 color: Theme.dim;
                                 font-size: 11px;
                                 font-weight: 600;
                                 letter-spacing: 0.5px;
                                 height: 24px;
                                 vertical-alignment: bottom;
+                                horizontal-stretch: 1;
+                            }
+                            // a new room, or one a friend sent
+                            if root.show-rooms: VerticalLayout {
+                                alignment: end;
+                                IconBtn {
+                                    icon: @image-url("icons/plus.svg");
+                                    size: 16px;
+                                    tint: root.adding ? Theme.accent : Theme.dim;
+                                    clicked => {
+                                        root.adding = !root.adding;
+                                        root.add-text = "";
+                                        root.add-edited("");
+                                    }
+                                }
                             }
                         }
                         Rectangle { height: 3px; }
-                        if !root.saved-view: ScrollView {
+                        if !root.show-rooms: ScrollView {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 alignment: start;
@@ -404,42 +412,25 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        // the other rooms we've been in: click one to go there
-                        if root.saved-view: VerticalLayout {
+                        // the rooms we've been in: click one to go there
+                        if root.show-rooms: VerticalLayout {
                             vertical-stretch: 1;
-                            ScrollView {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    spacing: 4px;
-                                    alignment: start;
-                                    if root.saved-rooms.length == 0: Text {
-                                        text: "Rooms you join are saved here.";
-                                        color: Theme.dim;
-                                        font-size: 12px;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: center;
-                                    }
-                                    for r[i] in root.saved-rooms: SavedRoomRow {
-                                        text: r;
-                                        clicked => { root.saved-view = false; root.switch-room(i); }
-                                        remove => { root.forget-room(i); }
-                                    }
-                                }
-                            }
-                            // a new room, or one a friend sent: the same as the start screen's
-                            VerticalLayout {
-                                padding: 8px;
+                            // the + : a room name makes a new room, a link joins that one
+                            if root.adding: VerticalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-bottom: 6px;
                                 spacing: 5px;
                                 Field {
+                                    init => { self.focus-it(); }
                                     text <=> root.add-text;
                                     placeholder: "Room name or room link";
                                     accepted => { root.add-room(root.add-text); }
                                     edited(text) => { root.add-edited(text); }
                                 }
                                 Btn {
-                                    text: root.add-is-link ? "Add room" : "Create room";
+                                    text: root.add-is-link ? "Join room" : "Create room";
+                                    primary: true;
                                     clicked => { root.add-room(root.add-text); }
                                 }
                                 if root.add-error != "": Text {
@@ -449,10 +440,68 @@ export component MainWindow inherits Window {
                                     wrap: word-wrap;
                                 }
                             }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 4px;
+                                    alignment: start;
+                                    if root.saved-rooms.length == 0 && !root.adding: Text {
+                                        text: "No rooms yet. Click + to create one, or paste a link a friend sent you.";
+                                        color: Theme.dim;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    for r[i] in root.saved-rooms: SavedRoomRow {
+                                        text: r.text;
+                                        current: r.current && root.in-room;
+                                        clicked => {
+                                            if !(r.current && root.in-room) { root.switch-room(i); }
+                                            root.saved-view = false;
+                                        }
+                                        remove => { root.forget-room(i); }
+                                    }
+                                }
+                            }
                         }
-                        Rectangle { height: 1px; background: Theme.line; }
+                        // a newer release
+                        if root.update-version != "" && !root.update-dismissed: Rectangle {
+                            background: Theme.accent-bg;
+                            HorizontalLayout {
+                                padding: 6px;
+                                padding-left: 10px;
+                                spacing: 6px;
+                                Text {
+                                    text: root.update-status != "" ? root.update-status : "hotaru " + root.update-version + " is out";
+                                    color: Theme.on-accent;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if root.can-update: Btn {
+                                    text: "Update";
+                                    enabled: !root.update-busy;
+                                    clicked => { root.update-now(); }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconBtn {
+                                        icon: @image-url("icons/x.svg");
+                                        size: 14px;
+                                        tint: Theme.on-accent;
+                                        hover-tint: Theme.on-accent;
+                                        clicked => { root.update-dismissed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        if root.in-room: Rectangle { height: 1px; background: Theme.line; }
                         // mic, sound, camera, screen as icons; joining voice as the one wide button
                         tools := Rectangle {
+                            visible: root.in-room;
+                            max-height: root.in-room ? 1000px : 0px;
                             VerticalLayout {
                                 padding: 8px;
                                 spacing: 5px;
@@ -546,6 +595,7 @@ export component MainWindow inherits Window {
                 // center: tabs, screens, chat
                 VerticalLayout {
                     horizontal-stretch: 1;
+
                     Rectangle {
                         height: 25px;
                         background: Theme.panel;
@@ -810,9 +860,9 @@ export component MainWindow inherits Window {
                         RowIcon { source: @image-url("icons/lock.svg"); size: 13px; }
                         Text { text: "End-to-end encrypted"; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
                     }
-                    Text { text: root.conn-status; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.in-room ? root.conn-status : ""; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
                     Text {
-                        text: root.notice;
+                        text: root.in-room ? root.notice : "";
                         color: Theme.dim;
                         font-size: 12px;
                         vertical-alignment: center;
@@ -933,6 +983,22 @@ export component MainWindow inherits Window {
                 Rectangle { height: 2px; }
                 if root.settings-tab == 0: VerticalLayout {
                     spacing: 6px;
+                    Text { text: "NAME"; color: Theme.dim; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Field {
+                            text <=> root.name-edit;
+                            placeholder: "What people see";
+                            accepted => { root.name-changed(root.name-edit); }
+                        }
+                        if root.name-edit != root.my-saved-name: Btn {
+                            text: "Save";
+                            width: 60px;
+                            primary: true;
+                            clicked => { root.name-changed(root.name-edit); }
+                        }
+                    }
+                    Rectangle { height: 8px; }
                     Text { text: "PROFILE PICTURE"; color: Theme.dim; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }
                     HorizontalLayout {
                         spacing: 10px;
@@ -993,6 +1059,7 @@ export component MainWindow inherits Window {
                         alignment: start;
                         Btn {
                             text: "Delete saved chats";
+                            width: 140px;
                             clicked => { root.setting("clear-history", 1); }
                         }
                     }
@@ -1330,6 +1397,36 @@ export component MainWindow inherits Window {
             }
         }
     }
+    // no room: what happened, and where to go (the sidebar's rooms)
+    if !root.in-room: Rectangle {
+        x: 220px;
+        y: 0;
+        width: parent.width - 220px;
+        height: parent.height - 22px;
+        background: Theme.stage-bg;
+        TouchArea { } // nothing of the room underneath
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Text {
+                text: root.joining ? "Connecting…"
+                    : root.join-error != "" ? root.join-error
+                    : root.saved-rooms.length == 0 ? "Create a room with the + on the left, or paste a link a friend sent you."
+                    : "Pick a room on the left, or make a new one with the +.";
+                color: root.join-error != "" ? Theme.bad : Theme.glossy ? #9fcbeacc : Theme.dim;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.can-retry && !root.joining: HorizontalLayout {
+                alignment: center;
+                Btn {
+                    text: "Try again";
+                    clicked => { root.retry(); }
+                }
+            }
+        }
+    }
+
         // files dragged over the room
         if root.in-room && root.dropping: Rectangle {
             background: Theme.bg.with-alpha(0.85);
@@ -1376,5 +1473,35 @@ export component MainWindow inherits Window {
         sel-size <=> root.crop-size;
         use-it => { root.crop-done(true); }
         cancel => { root.crop-done(false); }
+    }
+
+    // the first start: what people should call you
+    if root.asking-name: Rectangle {
+        background: #0009;
+        TouchArea { } // nothing behind it gets clicks
+        Rectangle {
+            width: 320px;
+            height: name-box.preferred-height;
+            background: Theme.popup;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.line;
+            name-box := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "What should people call you?"; color: Theme.text; font-weight: 600; font-size: Theme.font + 2px; }
+                first-name := Field {
+                    init => { self.focus-it(); }
+                    placeholder: root.suggested-name;
+                    accepted => { root.name-chosen(self.text); }
+                }
+                Btn {
+                    text: "Continue";
+                    primary: true;
+                    clicked => { root.name-chosen(first-name.text); }
+                }
+                Text { text: "You can change it later in the settings."; color: Theme.dim; font-size: 12px; }
+            }
+        }
     }
 }

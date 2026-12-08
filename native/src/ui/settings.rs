@@ -347,7 +347,8 @@ impl Settings {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or(Value::Null);
         Settings {
-            name: saved["name"].as_str().map(String::from).unwrap_or_else(|| crate::util::user_name().unwrap_or_default()),
+            // none yet: the first start asks (ui/mod.rs)
+            name: saved["name"].as_str().map(String::from).unwrap_or_default(),
             theme: crate::themes::THEMES[crate::themes::index(saved["theme"].as_str().unwrap_or("dark"))].id.to_string(),
             accent: saved["accent"].as_str().filter(|a| crate::themes::valid_accent(a)).unwrap_or("").to_string(),
             last_link: saved["lastRoom"].as_str().unwrap_or("").to_string(),
@@ -414,11 +415,6 @@ impl Settings {
         self.saved_rooms.retain(|r| room_key(&r.link) != room_key(link));
     }
 
-    /// The saved rooms except the one we're in (`current`: its link): the sidebar's list.
-    pub(super) fn saved_except(&self, current: &str) -> Vec<&SavedRoom> {
-        self.saved_rooms.iter().filter(|r| room_key(&r.link) != room_key(current)).collect()
-    }
-
     pub(super) fn save(&self) {
         let Some(path) = Self::path() else { return };
         let _ = std::fs::create_dir_all(path.parent().unwrap());
@@ -473,17 +469,6 @@ mod tests {
         let labels: Vec<_> = s.saved_rooms.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(labels, ["one", "two"]);
         assert_eq!(s.saved_rooms[0].at, 3);
-    }
-
-    #[test]
-    fn the_room_we_are_in_is_not_listed() {
-        let mut s = settings();
-        s.saved_rooms.clear();
-        s.remember_room("https://a.example/#one.AAAAAAAAAAAAAAAAAAAAAA", "one", 1);
-        s.remember_room("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB", "two", 2);
-        let others = s.saved_except("https://a.example/#two.BBBBBBBBBBBBBBBBBBBBBB");
-        assert_eq!(others.len(), 1);
-        assert_eq!(others[0].label, "one");
     }
 
     #[test]

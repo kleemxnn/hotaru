@@ -38,6 +38,9 @@ or one at a time, with a chat on the side.
 - **Push-to-talk and mic sensitivity.** Send your voice only while a key is held (in any app, on
   Windows; on Linux through the desktop's global shortcuts), or only when you're louder than a line
   you drag in the settings.
+- **Your rooms.** The rooms you've been in stay in the sidebar (the bookmark): one click goes
+  back to a room, the + makes a new one or joins a link a friend sent, and hotaru opens in the
+  last one.
 - **Pop out.** Any screen or camera can go in a small window that stays on top of your other
   windows, so you can keep watching while you do something else.
 - **Pictures, emoji and replies in chat.** Shared pictures show a preview right away, GIFs play in

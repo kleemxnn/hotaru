@@ -1,4 +1,4 @@
-//! Updates (see update.rs): the start screen's banner, and the settings menu's Version.
+//! Updates (see update.rs): the sidebar's banner, and the settings menu's Version.
 
 use super::*;
 

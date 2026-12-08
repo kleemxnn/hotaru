@@ -8,15 +8,16 @@ import { Icon, RowIcon, IconBtn, Btn, Check, AvatarView } from "widgets.slint";
 // a button, so the rooms read as separate things.
 export component SavedRoomRow inherits Rectangle {
     in property <string> text;
+    in property <bool> current; // the room we're in: marked, and its x leaves it
     callback clicked();
     callback remove();
     height: 28px;
     border-width: 1px;
     border-radius: Theme.radius;
-    border-color: Theme.line;
-    background: ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    border-color: current ? Theme.accent : Theme.line;
+    background: ta.has-hover && !current ? Theme.button-hover-bg : Theme.button-bg;
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.current ? default : pointer;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
