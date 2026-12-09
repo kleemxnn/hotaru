@@ -49,11 +49,12 @@ function startGameWindow() {
   voiceChat = spawn('gst-launch-1.0', ['-q', 'audiotestsrc', 'is-live=true', 'freq=300', 'volume=0.1', '!', 'audioconvert', '!', 'pulsesink', 'client-name=Discord'], { stdio: 'ignore' });
 }
 
-function startNative(link, name) {
+function startNative(link, name, extraEnv = {}) {
   // HOTARU_FAKE_SCREEN: /share sends a moving test picture instead of opening the screen picker
   // ('2': every other /share or /switch gets another picture and size, to see a switch happen)
   const env = { ...process.env, HOTARU_FAKE_SCREEN: '2', XDG_DOWNLOAD_DIR: NATIVE_DOWNLOADS, HOTARU_FAKE_MIC: '1', HOTARU_FAKE_CAMERA: '1', HOTARU_SHOW_SPEAKING: '1', HOTARU_FETCH_PREVIEWS: '1' };
   if (AUDIO) env.HOTARU_FAKE_AUDIO_PID = String(gameWindow.pid);
+  Object.assign(env, extraEnv);
   const proc = spawn(BIN, ['join', link, '--name', name], { stdio: ['pipe', 'pipe', 'pipe'], env });
   const lines = [];
   for (const stream of [proc.stdout, proc.stderr]) {
@@ -409,6 +410,21 @@ function startNative(link, name) {
       check('browser: push-to-talk, let go: nothing again', !!(await until(async () => (await nativeVoice(a)).level < 0.002)), JSON.stringify(await nativeVoice(a)));
       native.say('/set ptt off');
       check('browser: voice activity again: sound', !!(await until(async () => (await nativeVoice(a)).level > 0.01)), JSON.stringify(await nativeVoice(a)));
+      // no microphone: the app still joins voice, listening only, muted (and can't unmute)
+      {
+        const mute = startNative(link, 'SemMic', { HOTARU_NO_MIC: '1' });
+        await until(() => mute.has(/connected to Lucas/));
+        mute.say('/voice');
+        const seen = () => a.evaluate(() => [...peers.values()].find((x) => x.name === 'SemMic')?.voiceState);
+        check('native, no microphone: in voice anyway, muted', !!(await until(async () => (await seen())?.on && (await seen())?.muted)), JSON.stringify(await seen()));
+        check('native, no microphone: says it listens only', !!(await until(() => mute.has(/listening only/))), mute.lines.filter((l) => l.startsWith('[voice]')).join('\n'));
+        check('native, no microphone: still hears the others', !!(await until(() => mute.has(/hearing Lucas/))));
+        mute.say('/unmute');
+        await sleep(800);
+        check('native, no microphone: can\'t unmute', (await seen())?.muted === true && mute.has(/no microphone: plug one in/));
+        mute.quit();
+        await mute.exited;
+      }
       check('native: a volume change is no microphone switch', native.lines.filter((l) => l === '[voice] microphone switched').length === 1, native.lines.filter((l) => l.startsWith('[voice]')).join('\n'));
       native.say('/deaf');
       check('browser: sees the app deafened', !!(await until(async () => (await nativeVoice(a)).state?.deaf)));

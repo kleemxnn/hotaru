@@ -39,6 +39,8 @@ pub struct Voice {
     mute: gst::Element,
     gain: gst::Element,
     on_speaking: OnSpeaking,
+    /// in voice without a microphone: why (listening only)
+    mic_missing: Option<String>,
 }
 
 /// What the microphone's sound goes through (the settings menu's audio part).
@@ -104,19 +106,35 @@ pub fn level() -> Option<f32> {
 }
 
 impl Voice {
-    /// Open the microphone. `on_speaking` hears when we start and stop speaking.
+    /// Open the microphone. `on_speaking` hears when we start and stop speaking. No microphone
+    /// (none plugged in, no permission): still in voice, listening only, sending silence; see
+    /// `mic_missing`.
     pub fn start(mic: &MicSettings, on_speaking: impl Fn(bool) + Send + Sync + 'static) -> Result<Voice> {
-        Self::open(mic, Arc::new(on_speaking), Arc::default(), false)
+        let on_speaking: OnSpeaking = Arc::new(on_speaking);
+        match Self::open(mic, on_speaking.clone(), Arc::default(), false, false) {
+            Ok(voice) => Ok(voice),
+            Err(e) => {
+                let mut voice = Self::open(mic, on_speaking, Arc::default(), true, true)?;
+                voice.mic_missing = Some(format!("{e:#}"));
+                Ok(voice)
+            }
+        }
+    }
+
+    /// Why we're in voice without a microphone (listening only), if we are.
+    pub fn mic_missing(&self) -> Option<&str> {
+        self.mic_missing.as_deref()
     }
 
     /// The same voice with other settings (another microphone, processing on or off): the new
     /// microphone opens first, so a failure leaves this one running. Everyone keeps receiving.
     pub fn restart(&self, mic: &MicSettings) -> Result<Voice> {
         let muted = self.mute.property::<bool>("mute");
-        Self::open(mic, self.on_speaking.clone(), self.outputs.clone(), muted)
+        Self::open(mic, self.on_speaking.clone(), self.outputs.clone(), muted, false)
     }
 
-    fn open(mic: &MicSettings, on_speaking: OnSpeaking, outputs: Outputs, muted: bool) -> Result<Voice> {
+    /// `silent`: no microphone, silence instead (listening only).
+    fn open(mic: &MicSettings, on_speaking: OnSpeaking, outputs: Outputs, muted: bool, silent: bool) -> Result<Voice> {
         let processing = processing(mic);
         let desc = format!(
             "queue name=micq max-size-time=200000000 leaky=downstream ! audioconvert ! audioresample \
@@ -141,7 +159,7 @@ impl Voice {
         let gain = pipeline.by_name("gain").context("volume missing")?;
         gain.set_property("volume", mic.volume.clamp(0.0, 2.0));
         let gate_element = pipeline.by_name("gate").context("gate missing")?;
-        let source = mic_source(&mic.device)?;
+        let source = if silent { gst::parse::launch("audiotestsrc is-live=true wave=silence")? } else { mic_source(&mic.device)? };
         pipeline.add(&source)?;
         source.link(&pipeline.by_name("micq").context("queue missing")?).context("can't connect the microphone")?;
         fan_out(&pipeline, outputs.clone())?;
@@ -196,7 +214,7 @@ impl Voice {
             LEVEL.store(0, Ordering::Relaxed);
             on_speaking(false);
         });
-        Ok(Voice { pipeline, outputs, mute, gain, on_speaking })
+        Ok(Voice { pipeline, outputs, mute, gain, on_speaking, mic_missing: None })
     }
 
     /// Our own volume (the settings menu), right away.
@@ -234,9 +252,12 @@ impl Drop for Voice {
     }
 }
 
-/// The microphone: the one named, or the system's default. HOTARU_FAKE_MIC: a steady tone
+/// The microphone: the one named, or the system's default. HOTARU_NO_MIC: none. HOTARU_FAKE_MIC: a steady tone
 /// instead (tests).
 fn mic_source(name: &str) -> Result<gst::Element> {
+    if std::env::var_os("HOTARU_NO_MIC").is_some() {
+        anyhow::bail!("no microphone (HOTARU_NO_MIC)"); // the tests' computer without one
+    }
     if std::env::var_os("HOTARU_FAKE_MIC").is_some() {
         return Ok(gst::parse::launch("audiotestsrc is-live=true wave=sine freq=440 volume=0.4")?);
     }

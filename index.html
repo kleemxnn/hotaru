@@ -1920,9 +1920,13 @@ async function joinVoice() {
   if (voiceStream || !joined) return;
   try {
     voiceStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    noMic = false;
   } catch (e) {
-    addSystem(`Couldn't use your microphone (${e.name === 'NotAllowedError' ? 'permission denied' : e.message || e.name}).`);
-    return;
+    // no microphone (or no permission): in voice anyway, listening only, sending silence
+    noMic = true;
+    voiceStream = audioCtx.createMediaStreamDestination().stream;
+    me.voice.muted = true;
+    addSystem(`No microphone (${e.name === 'NotAllowedError' ? 'permission denied' : e.message || e.name}), so you're in voice listening only: others can't hear you.`);
   }
   voiceIds.add(voiceStream.id);
   startGate();
@@ -1942,6 +1946,8 @@ function leaveVoice() {
   }
   voiceStream.getTracks().forEach((t) => t.stop());
   voiceStream = null;
+  if (noMic) me.voice.muted = false; // muted only for having no microphone
+  noMic = false;
   stopGate();
   me.meter?.stop();
   me.speaking = false;
@@ -1951,7 +1957,12 @@ function leaveVoice() {
   addSystem('You left voice.');
 }
 
+let noMic = false; // in voice without a microphone: listening only, muted
 function setMuted(muted) {
+  if (noMic && !muted) {
+    addSystem("No microphone: allow it in the browser (the icon in the address bar), then join voice again.");
+    return;
+  }
   me.voice.muted = muted;
   if (!muted) me.voice.deaf = false; // unmuting also undeafens (as in Discord)
   applyVoice();

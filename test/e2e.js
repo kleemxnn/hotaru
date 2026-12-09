@@ -362,6 +362,24 @@ frames[0].save('${dir}/dance.gif', save_all=True, append_images=frames[1:], dura
       check('voice: deafened is also muted', (await until(async () => (await level(a)) < 0.001, 8000)));
       await click(b, '#deafBtn');
       check('voice: undeafen plays again', (await voiceOf(b)).heard === 1, JSON.stringify(await voiceOf(b)));
+      // no microphone (none plugged in, or not allowed): in voice anyway, listening only, muted
+      await click(b, '#leaveVoiceBtn');
+      await b.evaluate(() => {
+        window.realGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Requested device not found', 'NotFoundError'));
+      });
+      await click(b, '#voiceBtn');
+      const listening = await until(async () => { const v = await voiceOf(a); return v.state?.on ? v : null; });
+      check('voice: no microphone still joins voice, muted', listening?.state?.muted === true && await b.evaluate(() => me.voice.on && me.voice.muted), JSON.stringify(listening));
+      check('voice: no microphone says so in the chat', (await b.$$eval('#messages .sys', (els) => els.map((e) => e.textContent))).some((t) => t.includes('listening only')));
+      check('voice: no microphone still hears Lucas', !!(await until(async () => (await voiceOf(b)).playing && (await level(b)) > 0.01)));
+      await click(b, '#micBtn');
+      check('voice: no microphone can\'t unmute', await b.evaluate(() => me.voice.muted));
+      await click(b, '#leaveVoiceBtn');
+      check('voice: leaving drops the no-microphone mute', await b.evaluate(() => !me.voice.on && !me.voice.muted));
+      await b.evaluate(() => { navigator.mediaDevices.getUserMedia = window.realGUM; });
+      await click(b, '#voiceBtn'); // back in, with a microphone (as the tests below expect)
+      check('voice: with a microphone again, back in voice unmuted', !!(await until(async () => (await b.evaluate(() => me.voice.on && !me.voice.muted && !noMic)) && (await voiceOf(b)).playing)));
       // per-person volume: Suélen makes Lucas +100% from the member list; what comes out of the
       // gain node gets about twice as loud
       const outLevel = () => b.evaluate(async () => {

@@ -85,8 +85,11 @@ pub(super) fn join_voice(app: &Arc<App>) {
         }
     }) {
         Ok(voice) => voice,
-        Err(e) => return app.problem("voice", format!("couldn't use your microphone: {e:#}")),
+        Err(e) => return app.problem("voice", format!("couldn't join voice: {e:#}")),
     };
+    if let Some(why) = voice.mic_missing() {
+        app.problem("voice", format!("no microphone, so you're in voice listening only: others can't hear you ({why})"));
+    }
     *app.voice.lock().unwrap() = Some(voice);
     set_voice(app, |v| v.on = true); // muted or deafened before joining: still so
     for peer in app.peers.lock().unwrap().values().cloned().collect::<Vec<_>>() {
@@ -96,6 +99,7 @@ pub(super) fn join_voice(app: &Arc<App>) {
 
 pub(super) fn leave_voice(app: &Arc<App>) {
     let Some(voice) = app.voice.lock().unwrap().take() else { return };
+    let forced_mute = voice.mic_missing().is_some();
     voice.stop();
     for peer in app.peers.lock().unwrap().values().cloned().collect::<Vec<_>>() {
         let had = match peer.voice_out.lock().unwrap().as_ref() {
@@ -109,15 +113,28 @@ pub(super) fn leave_voice(app: &Arc<App>) {
             negotiate(app, &peer);
         }
     }
-    set_voice(app, |v| v.on = false); // muted or deafened stays for next time
+    set_voice(app, |v| {
+        v.on = false; // muted or deafened stays for next time…
+        if forced_mute {
+            v.muted = false; // …unless it was only for having no microphone
+        }
+    });
 }
 
 /// Change our voice state, apply it (mic, others' voices) and tell everyone.
 pub(super) fn set_voice(app: &Arc<App>, change: impl FnOnce(&mut VoiceState)) {
+    // in voice without a microphone: muted, whatever was asked (others see it)
+    let no_mic = app.voice.lock().unwrap().as_ref().is_some_and(|v| v.mic_missing().is_some());
     let state = {
         let mut current = app.voice_state.lock().unwrap();
         let mut next = *current;
         change(&mut next);
+        if no_mic && next.on && !next.muted {
+            if current.muted && current.on {
+                app.problem("voice", "no microphone: plug one in, or pick one in Settings → Audio");
+            }
+            next.muted = true;
+        }
         if next == *current {
             return;
         }
