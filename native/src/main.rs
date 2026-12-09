@@ -17,6 +17,7 @@ mod crypto;
 mod emoji;
 mod events;
 mod files;
+mod friends;
 mod incoming;
 mod preview;
 mod ptt;

@@ -36,6 +36,13 @@ impl View {
         let Some(p) = self.peers.iter().find(|(p, _)| p == id).map(|(_, p)| p) else { return };
         let (name, sharing, screen_audio, camera) = (p.name.clone(), p.sharing, p.screen_audio, p.camera);
         match what {
+            // the person menu's "Add friend": their friend code (they told us in the room)
+            "friend" => {
+                if let Some(code) = self.friends.peer_codes.get(&name).cloned() {
+                    let _ = self.add_friend(&code);
+                }
+                return;
+            }
             "voice" => {
                 if !self.settings.voice_muted.remove(&name) {
                     self.settings.voice_muted.insert(name.clone());

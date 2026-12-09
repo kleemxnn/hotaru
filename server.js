@@ -3,6 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
@@ -72,6 +73,127 @@ setInterval(() => {
   }
 }, Number(process.env.PING_MS) || 30_000); // PING_MS: shorter in tests
 
+// ---------- friends: who's online (friends only), friend requests ----------
+// Each install has a key pair; its friend code is the start of a hash of its public keys, so a code
+// can't be claimed without the key: a connection proves it by signing a random challenge. Online
+// status goes only between mutual friends (each lists the other); requests wait in memory while
+// their sender stays connected. Nothing is stored.
+const online = new Map(); // code -> ws (its .friend: { code, ed, x, name, watch: Set })
+const pendingRequests = new Map(); // target code -> Map(sender code -> request)
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function friendCode(ed, x) {
+  const h = crypto.createHash('sha256').update(ed).update(x).digest().subarray(0, 10);
+  let bits = 0, value = 0, out = '';
+  for (const byte of h) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  return out.match(/.{4}/g).join('-');
+}
+const b64 = (s) => { try { const b = Buffer.from(String(s), 'base64url'); return b.length === 32 ? b : null; } catch { return null; } };
+const isCode = (c) => typeof c === 'string' && /^[A-Z2-7]{4}(-[A-Z2-7]{4}){3}$/.test(c);
+const cleanName = (n) => String(n || '').slice(0, 32);
+const card = (f) => ({ code: f.code, ed: f.ed.toString('base64url'), x: f.x.toString('base64url'), name: f.name });
+const mutual = (a, b) => a.friend.watch.has(b.friend.code) && b.friend.watch.has(a.friend.code);
+function presenceTo(a, b, isOnline) {
+  send(a, { type: 'presence', code: b.friend.code, online: isOnline, name: isOnline ? b.friend.name : undefined });
+}
+// a's friends list changed, or it came / went: everyone it's mutual with hears, and it hears them
+function refreshPresence(ws, wasMutual = new Set()) {
+  const now = new Set();
+  for (const code of ws.friend.watch) {
+    const other = online.get(code);
+    if (other && other !== ws && mutual(ws, other)) {
+      now.add(code);
+      if (!wasMutual.has(code)) { presenceTo(ws, other, true); presenceTo(other, ws, true); }
+    }
+  }
+  for (const code of wasMutual) {
+    if (now.has(code)) continue;
+    const other = online.get(code);
+    presenceTo(ws, { friend: { code } }, false);
+    if (other) presenceTo(other, ws, false);
+  }
+  ws.friend.mutual = now;
+}
+function deliverRequest(target, req) {
+  send(target, { type: 'request', from: card(req.from) });
+}
+const requestBudget = new WeakMap();
+
+function onFriendMessage(ws, msg) {
+  const f = ws.friend;
+  if (msg.type === 'hello' && !f) {
+    const ed = b64(msg.ed), x = b64(msg.x);
+    if (!ed || !x) return ws.close();
+    ws.friend = { ed, x, name: cleanName(msg.name), watch: new Set(), mutual: new Set(), nonce: crypto.randomBytes(32).toString('base64url') };
+    return send(ws, { type: 'challenge', nonce: ws.friend.nonce });
+  }
+  if (!f) return;
+  if (msg.type === 'auth' && !f.code) {
+    let ok = false;
+    try {
+      const key = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: f.ed.toString('base64url') }, format: 'jwk' });
+      ok = crypto.verify(null, Buffer.from(`hotaru-friends:${f.nonce}`), key, Buffer.from(String(msg.sig || ''), 'base64url'));
+    } catch {}
+    if (!ok) return ws.close();
+    f.code = friendCode(f.ed, f.x);
+    const old = online.get(f.code);
+    if (old && old !== ws) old.close(); // the same install, connected again
+    online.set(f.code, ws);
+    send(ws, { type: 'ready', code: f.code });
+    // requests that waited for us
+    for (const req of pendingRequests.get(f.code)?.values() || []) deliverRequest(ws, req);
+    return;
+  }
+  if (!f.code) return;
+  if (msg.type === 'friends' && Array.isArray(msg.codes)) {
+    if (typeof msg.name === 'string') f.name = cleanName(msg.name);
+    const before = new Set(f.mutual);
+    f.watch = new Set(msg.codes.filter(isCode).slice(0, 500));
+    refreshPresence(ws, before);
+    // the other side's view of us may have changed too
+    for (const code of new Set([...before, ...f.watch])) {
+      const other = online.get(code);
+      if (other && other !== ws) refreshPresence(other, new Set(other.friend.mutual));
+    }
+  } else if (msg.type === 'request' && isCode(msg.to) && msg.to !== f.code) {
+    const used = requestBudget.get(ws) || 0;
+    if (used >= 30) return; // per connection, plenty for people
+    requestBudget.set(ws, used + 1);
+    if (!pendingRequests.has(msg.to)) pendingRequests.set(msg.to, new Map());
+    const req = { from: f };
+    pendingRequests.get(msg.to).set(f.code, req);
+    (f.sent ||= new Set()).add(msg.to);
+    const target = online.get(msg.to);
+    if (target) deliverRequest(target, req);
+  } else if ((msg.type === 'accept' || msg.type === 'decline') && isCode(msg.to)) {
+    // an answer to a request it got: the sender hears (with our keys, when it's a yes)
+    const req = pendingRequests.get(f.code)?.get(msg.to);
+    if (!req) return;
+    pendingRequests.get(f.code).delete(msg.to);
+    const sender = online.get(msg.to);
+    if (sender) send(sender, msg.type === 'accept' ? { type: 'accepted', from: card(f) } : { type: 'declined', from: f.code });
+  }
+}
+
+function onFriendClose(ws) {
+  const f = ws.friend;
+  if (!f?.code || online.get(f.code) !== ws) return;
+  online.delete(f.code);
+  for (const code of f.mutual) {
+    const other = online.get(code);
+    if (other) { presenceTo(other, ws, false); other.friend.mutual.delete(f.code); }
+  }
+  // its requests stop waiting (it sends them again next time)
+  for (const to of f.sent || []) {
+    pendingRequests.get(to)?.delete(f.code);
+    if (pendingRequests.get(to)?.size === 0) pendingRequests.delete(to);
+  }
+}
+
 wss.on('connection', (ws) => {
   let room = null;
   let id = null;
@@ -81,7 +203,9 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
-    if (msg.type === 'join' && !room) {
+    if (['hello', 'auth', 'friends', 'request', 'accept', 'decline'].includes(msg.type) && !room) {
+      onFriendMessage(ws, msg);
+    } else if (msg.type === 'join' && !room && !ws.friend) {
       const roomId = String(msg.room || '');
       if (!/^[0-9a-f]{32}$/.test(roomId)) return ws.close(); // old clients / garbage
       if (!rooms.has(roomId)) rooms.set(roomId, new Map());
@@ -102,6 +226,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    onFriendClose(ws);
     if (!room) return;
     const peers = rooms.get(room);
     if (!peers?.delete(id)) return;

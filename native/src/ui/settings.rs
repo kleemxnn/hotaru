@@ -315,6 +315,11 @@ pub(super) struct Settings {
     pub(super) ptt_key: String,
     /// chime for new messages while the window is behind others
     pub(super) message_sound: bool,
+    /// our keys (friends.rs): made on the first start, kept for good (the friend code comes from them)
+    pub(super) identity: crate::friends::Identity,
+    /// our friends, and the friend codes we asked that haven't answered yet
+    pub(super) friends: Vec<crate::friends::Card>,
+    pub(super) asked: Vec<String>,
 }
 
 impl Settings {
@@ -401,6 +406,9 @@ impl Settings {
             ptt_key: saved["pttKey"].as_str().unwrap_or("").to_string(),
             chat_height: saved["chatHeight"].as_f64().map(|h| h.clamp(60.0, 2000.0) as f32).unwrap_or(240.0),
             message_sound: saved["messageSound"].as_bool().unwrap_or(true),
+            identity: crate::friends::Identity::from_json(&saved["identity"]).unwrap_or_else(crate::friends::Identity::generate),
+            friends: saved["friends"].as_array().into_iter().flatten().filter_map(crate::friends::Card::from_json).collect(),
+            asked: saved["asked"].as_array().into_iter().flatten().filter_map(|c| crate::friends::normalize_code(c.as_str()?)).collect(),
             media: {
                 let d = MediaSettings::default();
                 let m = &saved["media"];
@@ -524,6 +532,9 @@ impl Settings {
             "chatNotices": self.chat_notices,
             "pttKey": self.ptt_key,
             "avatar": self.avatar,
+            "identity": self.identity.to_json(),
+            "friends": self.friends.iter().map(crate::friends::Card::to_json).collect::<Vec<_>>(),
+            "asked": self.asked,
             "media": {
                 "mic": self.media.mic,
                 "noiseSuppression": self.media.noise_suppression,
@@ -535,7 +546,13 @@ impl Settings {
                 "fps": self.media.fps,
             },
         });
-        let _ = std::fs::write(path, serde_json::to_string_pretty(&body).unwrap_or_default());
+        let _ = std::fs::write(&path, serde_json::to_string_pretty(&body).unwrap_or_default());
+        // it holds our secret key: ours alone to read
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
     }
 }
 

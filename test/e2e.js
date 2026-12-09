@@ -697,6 +697,7 @@ frames[0].save('${dir}/dance.gif', save_all=True, append_images=frames[1:], dura
       check('rooms: unpinned, back by its activity', JSON.stringify(await rows()) === '["^primeira","segunda*","terceira"]', JSON.stringify(await rows()));
       // dragging: terceira (last) up to the top pins it there; dragged back down, it's unpinned
       const dragRow = async (i, dy) => {
+        await p.$$eval('.room-row', (els, i) => els[i].scrollIntoView({ block: 'end' }), i);
         const box = await (await p.$$('.room-row'))[i].boundingBox();
         const x = box.x + 40, y = box.y + box.height / 2;
         await p.mouse.move(x, y);

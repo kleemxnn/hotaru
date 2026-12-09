@@ -107,10 +107,30 @@
   #roomLabel .ic { color: var(--dim); margin-right: 4px; }
   .section { padding: 8px 10px 3px; color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
   #members { flex: 1; overflow-y: auto; }
-  #sideTitle { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+  #sideTitle, #roomsTitle { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+  #roomsTitle { padding-left: 2px; padding-right: 0; margin: 6px -2px 2px 0; }
+  #friends { display: flex; flex-direction: column; gap: 2px; }
+  #friendForm { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+  #friendForm[hidden], #friendsOff[hidden], #noFriends[hidden] { display: none; }
+  #friendError { color: var(--bad); font-size: 12px; }
+  #friendError:empty { display: none; }
+  #noFriends, #friendsOff { color: var(--dim); font-size: 12px; }
+  .friend-row { display: flex; align-items: center; gap: 7px; min-height: 26px; padding: 2px 5px 2px 8px; border-radius: 3px; }
+  .friend-row:hover { background: var(--panel2); }
+  .friend-row .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--dim); box-sizing: border-box; flex: none; }
+  .friend-row.online .dot { background: var(--ok); border-color: var(--ok); }
+  .friend-row:not(.online) .who b { color: var(--dim); }
+  .friend-row .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .friend-row .who b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .friend-row .who small { color: var(--dim); font-size: 11px; }
+  .friend-row .yes .ic { color: var(--ok); }
+  .friend-row .no:hover .ic { color: var(--danger); }
+  #myCode { flex: 1; font-size: 13px; align-self: center; letter-spacing: .5px; }
+  #vpFriend { width: 100%; margin-bottom: 4px; }
   #sideTitle .icon-btn { display: none; }
   #app.rooms-view #sideTitle .icon-btn { display: inline-flex; }
-  #addRoomBtn.on .ic { color: var(--accent); }
+  #roomsTitle .icon-btn { display: inline-flex; }
+  #addRoomBtn.on .ic, #addFriendBtn.on .ic { color: var(--accent); }
   #rooms { flex: 1; overflow-y: auto; padding: 0 8px; display: flex; flex-direction: column; gap: 4px; }
   #rooms[hidden] { display: none; }
   #addForm { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
@@ -377,7 +397,7 @@
 </head>
 <body>
 <div id="bubbles"><i style="left:12%;top:22%;width:140px;height:140px;margin:-70px"></i><i style="left:20%;top:70%;width:76px;height:76px;margin:-38px"></i><i style="left:82%;top:18%;width:92px;height:92px;margin:-46px"></i><i style="left:88%;top:62%;width:180px;height:180px;margin:-90px"></i><i style="left:70%;top:86%;width:56px;height:56px;margin:-28px"></i><i style="left:35%;top:90%;width:40px;height:40px;margin:-20px"></i></div>
-<div id="themePop" hidden><div class="tp-title">Name</div><div class="tp-name"><input id="nameEdit" maxlength="32" placeholder="What people see"><button type="button" id="nameSave" class="primary" hidden>Save</button></div><div class="tp-title">Profile picture</div><div class="tp-profile"><span class="avatar" id="myAvatar"></span><button id="avatarPick">Choose…</button><button id="avatarRemove">Remove</button><input type="file" id="avatarFile" accept="image/*" hidden></div><div class="tp-title">Theme</div><div class="tp-themes"></div><div class="tp-title">Accent</div><div class="tp-accents"></div><div class="tp-title tp-chat">Chat</div><label><input type="checkbox" id="msgSound"> Message sound</label><label><input type="checkbox" id="chatNotices"> Show joins, leaves and sharing</label><button type="button" id="clearHistory">Delete saved chats</button><div class="tp-title tp-chat">Voice</div><div class="tp-input"><button type="button" data-ptt="0">Voice activity</button><button type="button" data-ptt="1">Push to talk</button></div><div class="tp-sens"><div class="tp-row"><span>Mic sensitivity</span><b id="sensValue"></b></div><div id="sensBar"><i></i><u></u></div><small id="sensHint"></small></div><div class="tp-ptt"><div class="tp-row"><span>Key</span><button type="button" id="pttKey"></button></div><small>Works while this tab has focus (browsers allow no more). The app works in any window.</small></div></div>
+<div id="themePop" hidden><div class="tp-title">Name</div><div class="tp-name"><input id="nameEdit" maxlength="32" placeholder="What people see"><button type="button" id="nameSave" class="primary" hidden>Save</button></div><div class="tp-title">Friend code</div><div class="tp-name"><code id="myCode">…</code><button type="button" id="copyCode">Copy</button></div><div class="tp-title">Profile picture</div><div class="tp-profile"><span class="avatar" id="myAvatar"></span><button id="avatarPick">Choose…</button><button id="avatarRemove">Remove</button><input type="file" id="avatarFile" accept="image/*" hidden></div><div class="tp-title">Theme</div><div class="tp-themes"></div><div class="tp-title">Accent</div><div class="tp-accents"></div><div class="tp-title tp-chat">Chat</div><label><input type="checkbox" id="msgSound"> Message sound</label><label><input type="checkbox" id="chatNotices"> Show joins, leaves and sharing</label><button type="button" id="clearHistory">Delete saved chats</button><div class="tp-title tp-chat">Voice</div><div class="tp-input"><button type="button" data-ptt="0">Voice activity</button><button type="button" data-ptt="1">Push to talk</button></div><div class="tp-sens"><div class="tp-row"><span>Mic sensitivity</span><b id="sensValue"></b></div><div id="sensBar"><i></i><u></u></div><small id="sensHint"></small></div><div class="tp-ptt"><div class="tp-row"><span>Key</span><button type="button" id="pttKey"></button></div><small>Works while this tab has focus (browsers allow no more). The app works in any window.</small></div></div>
 <svg style="display:none" aria-hidden="true">
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
   <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></symbol>
@@ -416,10 +436,18 @@
 <div id="app">
   <aside id="side">
     <div id="roomLabel"><svg class="ic in-room"><use href="#i-lock"/></svg><span id="roomName">hotaru</span><button id="copyBtn" class="icon-btn in-room" title="Copy room link"><svg class="ic"><use href="#i-link"/></svg></button><button class="icon-btn theme-btn" title="Settings"></button><button id="roomsBtn" class="icon-btn in-room" title="Rooms"><svg class="ic"><use href="#i-bookmark"/></svg></button></div>
-    <div class="section" id="sideTitle"><span>In this room</span><button id="addRoomBtn" class="icon-btn" title="New room, or one a friend sent"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+    <div class="section" id="sideTitle"><span>In this room</span><button id="addFriendBtn" class="icon-btn" title="Add a friend by their friend code"><svg class="ic"><use href="#i-plus"/></svg></button></div>
     <div id="members"></div>
     <!-- the rooms we've been in (this browser), newest first; the + makes or joins one -->
     <div id="rooms" hidden>
+      <!-- friends: requests to us (✓ / ✗), friends (online first), ours waiting; the + (a code) -->
+      <div id="friends">
+        <form id="friendForm" hidden><input id="friendInput" placeholder="Their friend code" maxlength="40" autocomplete="off"><button id="friendBtn" class="primary">Send friend request</button><small id="friendError"></small></form>
+        <div id="friendList"></div>
+        <small id="noFriends">No friends yet: + adds one by their code (yours is in Settings).</small>
+        <small id="friendsOff" hidden></small>
+      </div>
+      <div class="section" id="roomsTitle"><span>Rooms</span><button id="addRoomBtn" class="icon-btn" title="New room, or one a friend sent"><svg class="ic"><use href="#i-plus"/></svg></button></div>
       <form id="addForm" hidden><input id="addInput" placeholder="Room name or room link" maxlength="300" autocomplete="off"><button id="addBtn" class="primary">Create room</button><small id="addError"></small></form>
       <div id="roomList"></div>
       <div id="roomMenu" hidden><button type="button" data-do="pin"></button><button type="button" data-do="up">Move up</button><button type="button" data-do="down">Move down</button><button type="button" data-do="remove"></button></div>
@@ -445,7 +473,7 @@
     <div id="splitter" title="Drag to resize"></div>
     <section id="chat">
       <div id="messages"></div>
-      <div id="volPop" hidden><div class="vp-face"></div><div class="vp-name"></div><button id="vpChange">Change picture…</button><div class="vp-others"><label><input type="checkbox" id="vpMute"> Mute their voice</label><label><input type="checkbox" id="vpHide"> Hide their screen and camera</label><div class="vp-head"><div class="vp-title"></div><button id="vpReset">Reset</button></div><div class="vp-row"><button id="vpDown">−</button><span id="vpVal"><span id="vpDb">0 dB</span></span><button id="vpUp">+</button><small id="vpLouder"></small></div></div></div>
+      <div id="volPop" hidden><div class="vp-face"></div><div class="vp-name"></div><button id="vpChange">Change picture…</button><div class="vp-others"><button id="vpFriend" hidden></button><label><input type="checkbox" id="vpMute"> Mute their voice</label><label><input type="checkbox" id="vpHide"> Hide their screen and camera</label><div class="vp-head"><div class="vp-title"></div><button id="vpReset">Reset</button></div><div class="vp-row"><button id="vpDown">−</button><span id="vpVal"><span id="vpDb">0 dB</span></span><button id="vpUp">+</button><small id="vpLouder"></small></div></div></div>
       <form id="chatForm"><button type="button" id="attach" class="icon-btn" title="Share files"></button><button type="button" id="emojiBtn" class="icon-btn" title="Emoji"></button><div id="emojiPop" hidden></div><div id="suggestPop" hidden></div><div id="cropPop" hidden><div class="box"><b>Crop your picture</b><div id="cropArea"><canvas></canvas><div id="cropSel"></div></div><div class="row"><small>Size</small><input type="range" id="cropSize"></div><div class="btns"><button type="button" id="cropCancel">Cancel</button><button type="button" id="cropUse" class="primary">Use picture</button></div></div></div><div id="msgMenu" hidden><button type="button" data-do="reply">Reply</button><button type="button" data-do="copy">Copy text</button></div><div id="replyBar" hidden>Replying to <b></b><span></span><button type="button" title="Stop replying (Esc)">✕</button></div><div id="typing" hidden><span></span><b>.</b><b>.</b><b>.</b></div><input id="chatInput" placeholder="Message" maxlength="2000" autocomplete="off"><input type="file" id="filePick" multiple hidden></form>
     </section>
   </main>
@@ -709,10 +737,10 @@ function showRooms(on) {
   $('app').classList.toggle('rooms-view', on);
   $('members').hidden = on;
   $('rooms').hidden = !on;
-  $('sideTitle').firstElementChild.textContent = on ? 'Rooms' : 'In this room';
+  $('sideTitle').firstElementChild.textContent = on ? 'Friends' : 'In this room';
   $('roomsBtn').replaceChildren(icon(on ? 'users' : 'bookmark'));
   $('roomsBtn').title = on ? 'People in this room' : 'Rooms';
-  if (on) renderRooms();
+  if (on) { renderRooms(); renderFriends(); }
 }
 $('roomsBtn').onclick = () => showRooms(!$('app').classList.contains('rooms-view'));
 $('addRoomBtn').onclick = () => {
@@ -1104,6 +1132,242 @@ function signal(to, data) {
     .catch(console.error);
 }
 
+// ---------- friends ----------
+// Each browser has its own key pair (made once, kept in this browser's storage); the friend code
+// is the start of a hash of the public keys, and the server checks we hold the key before saying
+// who's online. Online status goes only between mutual friends. (The app: native/src/friends.rs.)
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (text) => Uint8Array.from(atob(String(text).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const loadList = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const friends = {
+  list: loadList('hotaru-friends'), // { code, name, ed, x }: both said yes
+  asked: loadList('hotaru-asked'), // codes we sent a request to, no answer yet
+  incoming: [], // { code, name, ed, x }: who asks us
+  online: new Map(), // code → name, friends online now
+  peerCodes: new Map(), // someone in the room → their friend code (they tell us)
+  me: null, ws: null, connected: false, unsupported: false, wait: 2000,
+};
+function saveFriends() {
+  try {
+    localStorage.setItem('hotaru-friends', JSON.stringify(friends.list));
+    localStorage.setItem('hotaru-asked', JSON.stringify(friends.asked));
+  } catch {}
+}
+async function friendCode(ed, x) {
+  const both = new Uint8Array(64);
+  both.set(ed, 0); both.set(x, 32);
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', both)).subarray(0, 10);
+  const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0, out = '';
+  for (const byte of hash) {
+    value = ((value << 8) | byte) & 0xffff; bits += 8;
+    while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  return out.match(/.{4}/g).join('-');
+}
+// as people type or paste it: "hotaru-7kq2 m9xa…" → "7KQ2-M9XA-P3RT-W8NE", or null
+function normalizeCode(text) {
+  const chars = String(text).trim().replace(/^hotaru-/i, '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return /^[A-Z2-7]{16}$/.test(chars) ? chars.match(/.{4}/g).join('-') : null;
+}
+// a card from the server: its keys must hash to its code
+async function cardOk(c) {
+  try { return !!c && (await friendCode(unb64u(c.ed), unb64u(c.x))) === c.code; } catch { return false; }
+}
+async function friendIdentity() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('hotaru-identity')); } catch {}
+  if (!saved?.ed?.d || !saved?.x?.d) {
+    const ed = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+    const x = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+    saved = { ed: await crypto.subtle.exportKey('jwk', ed.privateKey), x: await crypto.subtle.exportKey('jwk', x.privateKey) };
+    localStorage.setItem('hotaru-identity', JSON.stringify(saved));
+  }
+  const sign = await crypto.subtle.importKey('jwk', saved.ed, { name: 'Ed25519' }, false, ['sign']);
+  return { sign, ed: saved.ed.x, x: saved.x.x, code: await friendCode(unb64u(saved.ed.x), unb64u(saved.x.x)) };
+}
+const friendSend = (m) => { if (friends.ws?.readyState === 1 && friends.connected) friends.ws.send(JSON.stringify(m)); };
+function tellFriends() {
+  friendSend({ type: 'friends', codes: friends.list.map((f) => f.code), name: myName || '' });
+}
+async function startFriends() {
+  try {
+    friends.me = await friendIdentity();
+  } catch {
+    friends.unsupported = true; // no Ed25519/X25519 in this browser
+    $('addFriendBtn').hidden = true;
+    renderFriends();
+    return;
+  }
+  $('myCode').textContent = friends.me.code;
+  connectFriends();
+}
+function connectFriends() {
+  const ws = new WebSocket(location.origin.replace(/^http/, 'ws'));
+  friends.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', ed: friends.me.ed, x: friends.me.x, name: myName || '' }));
+  ws.onmessage = async ({ data }) => {
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (m.type === 'challenge') {
+      const sig = await crypto.subtle.sign('Ed25519', friends.me.sign, new TextEncoder().encode(`hotaru-friends:${m.nonce}`));
+      ws.send(JSON.stringify({ type: 'auth', sig: b64u(sig) }));
+      return;
+    }
+    if (m.type === 'ready') {
+      friends.connected = true;
+      friends.wait = 2000;
+      tellFriends();
+      for (const code of friends.asked) friendSend({ type: 'request', to: code });
+    } else if (m.type === 'presence') {
+      if (m.online) {
+        friends.online.set(m.code, m.name || '');
+        const f = friends.list.find((x) => x.code === m.code);
+        if (f && m.name && f.name !== m.name) { f.name = m.name; saveFriends(); }
+      } else friends.online.delete(m.code);
+    } else if (m.type === 'request' && (await cardOk(m.from))) {
+      const c = m.from;
+      // already friends (they set up again), or we asked them too: yes
+      if (friends.list.some((f) => f.code === c.code) || friends.asked.includes(c.code)) {
+        friendSend({ type: 'accept', to: c.code });
+        befriend(c);
+      } else if (!friends.incoming.some((x) => x.code === c.code)) {
+        friends.incoming.push(c);
+      }
+    } else if (m.type === 'accepted' && (await cardOk(m.from))) {
+      befriend(m.from);
+    } else if (m.type === 'declined') {
+      friends.asked = friends.asked.filter((c) => c !== m.from);
+      saveFriends();
+    }
+    renderFriends();
+  };
+  ws.onclose = () => {
+    if (friends.ws !== ws) return;
+    friends.connected = false;
+    friends.online.clear();
+    renderFriends();
+    setTimeout(connectFriends, friends.wait);
+    friends.wait = Math.min(friends.wait * 2, 60000);
+  };
+}
+function befriend(card) {
+  friends.asked = friends.asked.filter((c) => c !== card.code);
+  friends.incoming = friends.incoming.filter((c) => c.code !== card.code);
+  friends.list = [...friends.list.filter((f) => f.code !== card.code), { code: card.code, name: card.name, ed: card.ed, x: card.x }];
+  saveFriends();
+  tellFriends();
+  renderFriends();
+}
+// the + next to Friends, or "Add friend" on someone in the room: '' when it worked, or why not
+function addFriend(text) {
+  const code = normalizeCode(text);
+  if (!code) return "That's not a friend code: it looks like XXXX-XXXX-XXXX-XXXX.";
+  if (code === friends.me?.code) return "That's your own friend code.";
+  if (friends.list.some((f) => f.code === code)) return "You're friends already.";
+  const theirs = friends.incoming.find((c) => c.code === code);
+  if (theirs) { friendSend({ type: 'accept', to: code }); befriend(theirs); return ''; }
+  if (!friends.asked.includes(code)) { friends.asked.push(code); saveFriends(); }
+  friendSend({ type: 'request', to: code });
+  renderFriends();
+  return '';
+}
+function renderFriends() {
+  const list = $('friendList');
+  list.replaceChildren();
+  const row = (name, sub, cls, buttons) => {
+    const el = document.createElement('div');
+    el.className = `friend-row ${cls}`;
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    const who = document.createElement('span');
+    who.className = 'who';
+    const b = document.createElement('b');
+    b.textContent = name;
+    who.append(b);
+    if (sub) { const sm = document.createElement('small'); sm.textContent = sub; who.append(sm); }
+    el.append(dot, who, ...buttons);
+    list.append(el);
+    return el;
+  };
+  const btn = (cls, ic, title, onclick) => {
+    const b = document.createElement('button');
+    b.className = `icon-btn ${cls}`;
+    b.title = title;
+    b.append(icon(ic));
+    b.onclick = onclick;
+    return b;
+  };
+  for (const c of friends.incoming) {
+    row(c.name || c.code, 'wants to be friends', 'asks', [
+      btn('yes', 'check', 'Accept', () => { friendSend({ type: 'accept', to: c.code }); befriend(c); }),
+      btn('no', 'x', 'Decline', () => {
+        friendSend({ type: 'decline', to: c.code });
+        friends.incoming = friends.incoming.filter((x) => x !== c);
+        renderFriends();
+      }),
+    ]);
+  }
+  const on = (f) => friends.online.has(f.code);
+  const sorted = [...friends.list].sort((a, b) => (on(b) - on(a)) || (a.name || '').localeCompare(b.name || ''));
+  for (const f of sorted) {
+    const el = row(f.name || f.code, on(f) ? 'online' : 'offline', on(f) ? 'online' : '', []);
+    el.title = `${f.code} · right-click to remove`;
+    el.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!confirm(`Remove ${f.name || f.code} from your friends?`)) return;
+      friends.list = friends.list.filter((x) => x.code !== f.code);
+      friends.online.delete(f.code);
+      saveFriends();
+      tellFriends();
+      renderFriends();
+    };
+  }
+  for (const code of friends.asked) {
+    const name = [...friends.peerCodes].find(([, c]) => c === code)?.[0];
+    row(name || code, 'request sent', 'asked', [
+      btn('no', 'x', 'Take the request back', () => {
+        friends.asked = friends.asked.filter((c) => c !== code);
+        saveFriends();
+        renderFriends();
+      }),
+    ]);
+  }
+  const any = list.children.length > 0;
+  $('noFriends').hidden = any || !$('friendForm').hidden || friends.unsupported;
+  $('friendsOff').hidden = !(friends.unsupported || (!friends.connected && friends.me && any));
+  $('friendsOff').textContent = friends.unsupported
+    ? "This browser can't do friends yet (no Ed25519 keys): try the app or a newer browser."
+    : 'Not connected: online status will show once it is.';
+  if (volPeer && !$('volPop').hidden) showVolume();
+}
+$('addFriendBtn').onclick = () => {
+  const form = $('friendForm');
+  form.hidden = !form.hidden;
+  $('addFriendBtn').classList.toggle('on', !form.hidden);
+  $('friendInput').value = '';
+  $('friendError').textContent = '';
+  renderFriends();
+  if (!form.hidden) $('friendInput').focus();
+};
+$('friendInput').oninput = () => { $('friendError').textContent = ''; };
+$('friendForm').onsubmit = (e) => {
+  e.preventDefault();
+  const why = addFriend($('friendInput').value);
+  $('friendError').textContent = why;
+  if (!why) { $('friendForm').hidden = true; $('addFriendBtn').classList.remove('on'); renderFriends(); }
+};
+$('copyCode').onclick = async () => {
+  if (!friends.me) return;
+  await navigator.clipboard.writeText(friends.me.code).catch(() => {});
+  $('copyCode').textContent = 'Copied';
+  setTimeout(() => { $('copyCode').textContent = 'Copy'; }, 1500);
+};
+$('vpFriend').onclick = () => {
+  const code = volPeer && friends.peerCodes.get(volPeer.name);
+  if (code) { addFriend(code); showVolume(); }
+};
+
 let joinedFrag = '';
 async function enterRoom(frag) {
   joinedFrag = frag;
@@ -1122,6 +1386,7 @@ function start() {
   myName = localStorage.getItem('telinha-name') || '';
   $('nameEdit').value = myName;
   if (!window.isSecureContext) { $('noRoom').hidden = false; $('noRoom').firstElementChild.textContent = 'hotaru needs HTTPS (or localhost).'; return; }
+  startFriends();
   const frag = linked ? linked.frag : (!sessionStorage.getItem('hotaru-stay-out') && savedRooms()[0]?.frag);
   if (frag) enterRoom(frag);
   else { $('noRoom').hidden = false; showRooms(true); }
@@ -1146,7 +1411,7 @@ const saveName = () => {
   if (!name || name === myName) return;
   localStorage.setItem('telinha-name', name);
   if (joinedFrag) goTo(joinedFrag);
-  else { myName = name; $('nameSave').hidden = true; }
+  else { myName = name; $('nameSave').hidden = true; tellFriends(); }
 };
 $('nameSave').onclick = saveName;
 $('nameEdit').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveName(); });
@@ -1323,6 +1588,7 @@ function setupChannel(peer, dc) {
     for (const m of chatLog) if (!m.sys) dcSend(peer, { type: 'chat', ...m });
     dcSend(peer, { type: 'voice', ...me.voice });
     if (myAvatar) dcSend(peer, { type: 'avatar', data: myAvatar });
+    if (friends.me) dcSend(peer, { type: 'id', code: friends.me.code });
   };
   if (dc.readyState === 'open') syncHistory(); else dc.onopen = syncHistory;
   // no server is left to say an old connection's person left: its chat channel closing does
@@ -1336,6 +1602,7 @@ function setupChannel(peer, dc) {
     else if (m.type === 'voice') onVoiceState(peer, m);
     else if (m.type === 'typing') onTyping(peer);
     else if (m.type === 'avatar') onAvatar(peer, m.data);
+    else if (m.type === 'id') { const code = normalizeCode(m.code); if (code && peer.name) { friends.peerCodes.set(peer.name, code); if (volPeer === peer) showVolume(); } }
     else if (m.type === 'file-get') serveFile(peer, m.id, m.tid);
     else if (m.type === 'file-cancel') { const job = sending.get(m.tid); if (job) job.stop = true; }
     else if (m.type === 'file-error') failDownload(m.tid, String(m.reason || "they couldn't send it").slice(0, 200));
@@ -1721,7 +1988,14 @@ function showVolume() {
   $('volPop').querySelector('.vp-face').replaceChildren(avatarEl(name, !volPeer));
   $('volPop').querySelector('.vp-name').textContent = name;
   $('vpChange').textContent = myAvatar ? 'Change picture…' : 'Choose a picture…';
-  if (!volPeer) return;
+  if (!volPeer) { $('vpFriend').hidden = true; return; }
+  // "Add friend": they told us their friend code in the room
+  const code = friends.peerCodes.get(volPeer.name);
+  const state = !code ? 0 : friends.list.some((f) => f.code === code) ? 3 : friends.asked.includes(code) ? 2 : 1;
+  $('vpFriend').hidden = state === 0;
+  $('vpFriend').textContent = ['', 'Add friend', 'Friend request sent', 'Friends'][state];
+  $('vpFriend').disabled = state !== 1;
+  $('vpFriend').classList.toggle('primary', state === 1);
   const n = voiceVolumes[volPeer.name] || 0;
   $('volPop').querySelector('.vp-title').textContent = 'Voice volume';
   $('vpMute').checked = mutedVoices.has(volPeer.name);

@@ -32,6 +32,7 @@ slint::include_modules!();
 
 mod avatar;
 mod chat;
+mod friends;
 mod popout;
 mod settings;
 mod updater;
@@ -108,6 +109,45 @@ pub fn run_window() -> Result<()> {
     ui.on_forget_room({
         let view = view.clone();
         move |index| view.borrow_mut().forget_room(index)
+    });
+    ui.on_add_friend({
+        let (view, ui_weak) = (view.clone(), ui.as_weak());
+        move |text| {
+            let result = view.borrow_mut().add_friend(&text);
+            if let Some(ui) = ui_weak.upgrade() {
+                match result {
+                    Ok(()) => {
+                        ui.set_friend_error("".into());
+                        ui.set_friend_text("".into());
+                        ui.set_adding_friend(false);
+                    }
+                    Err(e) => ui.set_friend_error(e.into()),
+                }
+            }
+        }
+    });
+    ui.on_friend_yes({
+        let view = view.clone();
+        move |i| view.borrow_mut().friend_yes(i)
+    });
+    ui.on_friend_no({
+        let view = view.clone();
+        move |i| view.borrow_mut().friend_no(i)
+    });
+    ui.on_copy_friend_code({
+        let (view, ui_weak) = (view.clone(), ui.as_weak());
+        move || {
+            if view.borrow_mut().copy_friend_code()
+                && let Some(ui) = ui_weak.upgrade() {
+                    ui.set_code_copied(true);
+                    let ui_weak = ui.as_weak();
+                    slint::Timer::single_shot(Duration::from_millis(1500), move || {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            ui.set_code_copied(false);
+                        }
+                    });
+                }
+        }
     });
     ui.on_pin_room({
         let view = view.clone();
@@ -357,6 +397,9 @@ pub fn run_window() -> Result<()> {
     });
 
     view.borrow().show_saved();
+    // the identity is made on the first start: kept from now on (the friend code comes from it)
+    view.borrow().settings.save();
+    view.borrow_mut().start_friends(runtime.handle());
     ui.on_name_chosen({
         let (ui_weak, view, handle) = (ui.as_weak(), view.clone(), runtime.handle().clone());
         move |name| {
@@ -371,6 +414,7 @@ pub fn run_window() -> Result<()> {
             ui.set_name_edit(name.clone().into());
             ui.set_my_saved_name(name.into());
             ui.set_asking_name(false);
+            view.borrow().tell_friends();
             open_last_room(&ui, &view, &handle);
         }
     });
@@ -414,7 +458,14 @@ fn join_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime:
     }
     view.borrow_mut().commands = Some(commands);
     let frontend = Arc::new(Window::default());
-    let opts = Options { link, name, bitrate_kbps: None, media: view.borrow().settings.media.clone(), history: Settings::history_dir() };
+    let opts = Options {
+        link,
+        name,
+        bitrate_kbps: None,
+        media: view.borrow().settings.media.clone(),
+        history: Settings::history_dir(),
+        friend_code: view.borrow().settings.identity.code(),
+    };
     handle.spawn(async move {
         let result = run(opts, frontend.clone(), rx).await;
         if let Err(e) = result {
@@ -597,6 +648,7 @@ struct View {
     my_avatar: Option<slint::Image>,
     /// a picture being cropped (avatar.rs), and how much it's shrunk on screen
     cropping: Option<(image::DynamicImage, f32)>,
+    friends: friends::FriendsView,
     popouts: HashMap<String, PopOutWindow>, // tile id → its own window (popout.rs)
 }
 
@@ -645,6 +697,7 @@ impl View {
             replying: None,
             my_avatar,
             cropping: None,
+            friends: Default::default(),
             popouts: HashMap::new(),
         };
         ui.set_members(ModelRc::from(view.members.clone()));
@@ -810,6 +863,7 @@ impl View {
         }
         self.settings.name = name.clone();
         self.settings.save();
+        self.tell_friends(); // the name friends see
         if let Some(ui) = self.ui.upgrade() {
             ui.set_my_saved_name(name.clone().into());
             ui.set_name_edit(name.into());
@@ -868,6 +922,11 @@ impl View {
             Event::Chat { msg, mine } => {
                 self.room_activity(msg.ts);
                 self.add_chat(msg, mine)
+            }
+            Event::PeerCode { name, code } => {
+                self.friends.peer_codes.insert(name, code);
+                self.refresh();
+                self.show_friends();
             }
             Event::Avatar { name, data } => {
                 match crate::preview::decode_thumb(&data) {
@@ -1265,6 +1324,7 @@ impl View {
             voice_gain: 0,
             voice_db: "0 dB".into(),
             voice_louder: "".into(),
+            friend: 0,
         }];
         members.extend(self.peers.iter().map(|(id, p)| {
             let v = p.voice.unwrap_or_default();
@@ -1285,6 +1345,7 @@ impl View {
                 voice_gain: self.settings.voice_volumes.get(&p.name).copied().unwrap_or(0),
                 voice_db: db_text(self.settings.voice_volumes.get(&p.name).copied().unwrap_or(0)).into(),
                 voice_louder: louder_text(self.settings.voice_volumes.get(&p.name).copied().unwrap_or(0)).into(),
+                friend: self.friend_state(&p.name),
             }
         }));
         // rows that only changed are updated in place: rebuilding them would close an open popup

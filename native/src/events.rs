@@ -123,6 +123,8 @@ pub enum Event {
     Typing { name: String },
     /// someone's profile picture (a JPEG data URL; "" = none), sent once when we connect
     Avatar { name: String, data: String },
+    /// someone in the room told us their friend code
+    PeerCode { name: String, code: String },
     /// a download of a shared file (`id`: its chat message) moved on
     File { id: String, state: FileState },
     /// someone's voice state changed (`id`: their key, or `ME`)
@@ -346,6 +348,7 @@ impl Frontend for Terminal {
             },
             Event::Typing { name } => println!("[chat] {name} is typing"),
             Event::Avatar { name, data } => println!("[peer] {name}'s picture: {} bytes", data.len()),
+            Event::PeerCode { name, code } => println!("[peer] {name}'s friend code: {code}"),
             Event::VoiceState { id, name, state } => {
                 let who = if id == ME { "you".to_string() } else { name };
                 let how = match (state.on, state.deaf, state.muted) {

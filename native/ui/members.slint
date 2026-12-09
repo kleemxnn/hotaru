@@ -1,7 +1,7 @@
 // The sidebar: who's in the room, and the voice buttons.
 
 import { Theme } from "theme.slint";
-import { Member } from "types.slint";
+import { Member, FriendRow } from "types.slint";
 import { Icon, RowIcon, IconBtn, Btn, Check, AvatarView } from "widgets.slint";
 
 // a saved room in the sidebar: click it to go there, the x takes it off the list; right-click:
@@ -141,6 +141,11 @@ export component MemberRow inherits Rectangle {
                     text: root.member.avatar.has-picture ? "Change picture…" : "Choose a picture…";
                     clicked => { root.change-picture(); }
                 }
+                if !root.member.me && root.member.friend > 0: Btn {
+                    text: root.member.friend == 1 ? "Add friend" : root.member.friend == 2 ? "Friend request sent" : "Friends";
+                    enabled: root.member.friend == 1;
+                    clicked => { root.toggle("friend"); }
+                }
                 if !root.member.me: Check {
                     text: "Mute their voice";
                     checked: root.member.voice-off;
@@ -262,6 +267,78 @@ export component MemberRow inherits Rectangle {
             source: member.deaf ? @image-url("icons/headphones-off.svg") : member.muted ? @image-url("icons/mic-off.svg") : @image-url("icons/headphones.svg");
             tint: member.deaf || member.muted ? Theme.danger : Theme.dim;
             size: 13px;
+        }
+    }
+}
+
+// a row of the sidebar's friends: a friend (green dot: online), someone asking to be friends
+// (✓ / ✗), or someone we asked (✗ takes it back). Right-click a friend: remove.
+export component FriendRowView inherits Rectangle {
+    in property <FriendRow> friend;
+    callback yes();
+    callback no();
+    height: friend.kind == 0 ? 26px : 40px;
+    border-radius: Theme.radius;
+    background: ta.has-hover ? Theme.panel2 : transparent;
+    ContextMenuArea {
+        enabled: root.friend.kind == 0;
+        Menu {
+            MenuItem {
+                title: "Remove friend";
+                activated => { root.no(); }
+            }
+        }
+        ta := TouchArea { }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 5px;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.friend.kind == 0 && root.friend.online ? Theme.ok : transparent;
+                border-width: 1.5px;
+                border-color: root.friend.kind == 0 && root.friend.online ? Theme.ok : Theme.dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.friend.name != "" ? root.friend.name : root.friend.code;
+                color: root.friend.kind == 0 && !root.friend.online ? Theme.dim : Theme.text;
+                font-size: Theme.font;
+                overflow: elide;
+            }
+            if root.friend.kind != 0: Text {
+                text: root.friend.kind == 1 ? "wants to be friends" : "asked, no answer yet";
+                color: Theme.dim;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        if root.friend.kind == 1: VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: @image-url("icons/check.svg");
+                size: 16px;
+                tint: Theme.ok;
+                hover-tint: Theme.ok;
+                clicked => { root.yes(); }
+            }
+        }
+        if root.friend.kind != 0: VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: @image-url("icons/x.svg");
+                size: 16px;
+                hover-tint: Theme.danger;
+                clicked => { root.no(); }
+            }
         }
     }
 }

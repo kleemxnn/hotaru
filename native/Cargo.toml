@@ -1,6 +1,6 @@
 [package]
 name = "hotaru"
-version = "0.14.2"
+version = "0.15.0"
 license = "MIT"
 edition = "2024"
 
@@ -27,6 +27,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "io-
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 ureq = "3"
 uuid = { version = "1", features = ["v4"] }
+ed25519-dalek = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 
 # Linux only: the desktop's screen-share portal, PipeWire audio, Wayland clipboard
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -121,6 +121,9 @@ pub(super) fn setup_chat_channel(app: &Arc<App>, peer: &Arc<Peer>, dc: WebRTCDat
             if !avatar.is_empty() {
                 dc.send_string(Some(&avatar_json(&avatar)));
             }
+            if !app.friend_code.is_empty() {
+                dc.send_string(Some(&json!({ "type": "id", "code": app.friend_code }).to_string()));
+            }
         }
     };
     // webrtcbin sometimes loses the first messages that arrive on a channel it's still setting
@@ -154,6 +157,14 @@ pub(super) fn setup_chat_channel(app: &Arc<App>, peer: &Arc<Peer>, dc: WebRTCDat
         if frame["type"] == "typing" {
             if let Some(peer) = weak_voice_peer.upgrade() {
                 app.ui.event(Event::Typing { name: peer.name() });
+            }
+            return;
+        }
+        if frame["type"] == "id" {
+            // their friend code, for "Add friend" (checked when the server hands over their keys)
+            let Some(peer) = weak_voice_peer.upgrade() else { return };
+            if let Some(code) = frame["code"].as_str().and_then(crate::friends::normalize_code) {
+                app.ui.event(Event::PeerCode { name: peer.name(), code });
             }
             return;
         }

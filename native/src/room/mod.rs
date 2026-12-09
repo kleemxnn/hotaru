@@ -76,6 +76,8 @@ pub struct Options {
     /// where rooms' chat history is saved (history.rs); None: not saved (the terminal, unless
     /// HOTARU_HISTORY says where)
     pub history: Option<std::path::PathBuf>,
+    /// our friend code, told to the others in the room ("": none)
+    pub friend_code: String,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options> {
@@ -93,7 +95,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options> {
     let name = truncate(name.trim(), 32);
     let name = if name.is_empty() { "anon".into() } else { name };
     let history = std::env::var_os("HOTARU_HISTORY").map(std::path::PathBuf::from);
-    Ok(Options { link: link.context(format!("usage: hotaru {USAGE}"))?, name, bitrate_kbps, media: MediaSettings::default(), history })
+    Ok(Options { link: link.context(format!("usage: hotaru {USAGE}"))?, name, bitrate_kbps, media: MediaSettings::default(), history, friend_code: String::new() })
 }
 
 /// HOTARU_DEBUG=1 prints every negotiation step.
@@ -161,6 +163,8 @@ struct App {
     voice_state: Mutex<VoiceState>,
     /// our profile picture (PROTOCOL.md: Avatar), a JPEG data URL; "" = none
     avatar: Mutex<String>,
+    /// our friend code (friends.rs; PROTOCOL.md: Id), so others can add us; "" = none (terminal)
+    friend_code: String,
     /// the stream our voice is in: "hotaru-voice-…", which tells others it's voice
     voice_msid: String,
     ice: Ice,
@@ -452,6 +456,7 @@ pub async fn run(opts: Options, ui: Arc<dyn Frontend>, mut commands: mpsc::Unbou
         voice: Mutex::new(None),
         voice_state: Mutex::default(),
         avatar: Mutex::default(),
+        friend_code: opts.friend_code.clone(),
         voice_msid: format!("hotaru-voice-{}", uuid::Uuid::new_v4()),
         runtime: tokio::runtime::Handle::current(),
         ui,

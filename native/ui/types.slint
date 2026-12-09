@@ -32,6 +32,7 @@ export struct Member {
     voice-off: bool,
     hidden: bool,
     camera: bool, // their camera is on
+    friend: int, // 0 can't tell (no friend code), 1 can add, 2 asked, 3 friends (and us: 0)
     voice-gain: int,
     voice-db: string,
     voice-louder: string,
@@ -71,6 +72,15 @@ export struct RoomRow {
     pinned: bool,
     can-up: bool, // a pinned room above / below it to swap with
     can-down: bool,
+}
+
+// a row of the sidebar's friends: a friend (online or not), someone asking to be friends, or
+// someone we asked who hasn't answered
+export struct FriendRow {
+    name: string,
+    code: string,
+    kind: int, // 0 friend, 1 asks us, 2 we asked
+    online: bool,
 }
 
 export struct Line {

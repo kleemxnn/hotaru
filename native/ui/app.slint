@@ -6,17 +6,17 @@ import { ScrollView, Palette } from "std-widgets.slint";
 import { ChatRow } from "chat.slint";
 import { PopOutWindow } from "popout.slint";
 import { CropDialog } from "crop.slint";
-import { MemberRow, SavedRoomRow } from "members.slint";
+import { MemberRow, SavedRoomRow, FriendRowView } from "members.slint";
 import { TileView, TabButton, SourceRow } from "stage.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
-import { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow } from "types.slint";
+import { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow, FriendRow } from "types.slint";
 import { RowIcon, Btn, Segments, Check, Swatches, PickRow, IconBtn, Field, ColorPicker, AvatarView, TabBar, ToolBtn, Icon } from "widgets.slint";
 
 // for src/ui
 export { Theme } from "theme.slint";
 export { PopOutWindow } from "popout.slint";
-export { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow } from "types.slint";
+export { Suggestion, Member, Tile, Tab, ShareSource, Line, Avatar, RoomRow, FriendRow } from "types.slint";
 
 export component MainWindow inherits Window {
     title: in-room ? "hotaru — " + room-label : "hotaru";
@@ -65,6 +65,18 @@ export component MainWindow inherits Window {
     in property <string> add-error;
     callback add-edited(string);
     callback add-room(string);
+    // friends (friends.rs): our code; friends, requests to us, and ours not answered yet; the +
+    in property <string> friend-code;
+    in property <bool> friends-online; // connected to the friends server
+    in property <[FriendRow]> friend-rows;
+    in-out property <bool> adding-friend;
+    in-out property <string> friend-text;
+    in property <string> friend-error;
+    callback add-friend(string);
+    callback friend-yes(int); // accept that row's request
+    callback friend-no(int); // decline / take back / remove that row
+    callback copy-friend-code();
+    in property <bool> code-copied;
     in-out property <bool> saved-view: false; // the sidebar: false = who's in this room, true = rooms
     property <bool> show-rooms: root.saved-view || !root.in-room;
     in property <string> room-label;
@@ -382,7 +394,7 @@ export component MainWindow inherits Window {
                             padding-left: 10px;
                             padding-right: 8px;
                             Text {
-                                text: root.show-rooms ? "ROOMS" : "IN THIS ROOM";
+                                text: root.show-rooms ? "FRIENDS" : "IN THIS ROOM";
                                 color: Theme.dim;
                                 font-size: 11px;
                                 font-weight: 600;
@@ -391,8 +403,82 @@ export component MainWindow inherits Window {
                                 vertical-alignment: bottom;
                                 horizontal-stretch: 1;
                             }
-                            // a new room, or one a friend sent
+                            // add a friend by their code
                             if root.show-rooms: VerticalLayout {
+                                alignment: end;
+                                IconBtn {
+                                    icon: @image-url("icons/plus.svg");
+                                    size: 16px;
+                                    tint: root.adding-friend ? Theme.accent : Theme.dim;
+                                    clicked => {
+                                        root.adding-friend = !root.adding-friend;
+                                        root.friend-text = "";
+                                    }
+                                }
+                            }
+                        }
+                        // friends: who's online, requests (✓ / ✗), and the + 's field
+                        if root.show-rooms: VerticalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            padding-bottom: 4px;
+                            spacing: 2px;
+                            if root.adding-friend: VerticalLayout {
+                                padding-left: 2px;
+                                padding-right: 2px;
+                                padding-bottom: 4px;
+                                spacing: 5px;
+                                Field {
+                                    init => { self.focus-it(); }
+                                    text <=> root.friend-text;
+                                    placeholder: "Their friend code";
+                                    accepted => { root.add-friend(root.friend-text); }
+                                }
+                                Btn {
+                                    text: "Send friend request";
+                                    primary: true;
+                                    clicked => { root.add-friend(root.friend-text); }
+                                }
+                                if root.friend-error != "": Text {
+                                    text: root.friend-error;
+                                    color: Theme.bad;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if root.friend-rows.length == 0 && !root.adding-friend: Text {
+                                text: "No friends yet: + adds one by their code (yours is in Settings → Profile).";
+                                color: Theme.dim;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            for f[i] in root.friend-rows: FriendRowView {
+                                friend: f;
+                                yes => { root.friend-yes(i); }
+                                no => { root.friend-no(i); }
+                            }
+                            if !root.friends-online && root.friend-rows.length > 0: Text {
+                                text: "Not connected: online status will show once it is.";
+                                color: Theme.dim;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        // rooms: their own title, and the + for a new room (or one a friend sent)
+                        if root.show-rooms: HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            Text {
+                                text: "ROOMS";
+                                color: Theme.dim;
+                                font-size: 11px;
+                                font-weight: 600;
+                                letter-spacing: 0.5px;
+                                height: 24px;
+                                vertical-alignment: bottom;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
                                 alignment: end;
                                 IconBtn {
                                     icon: @image-url("icons/plus.svg");
@@ -1049,6 +1135,29 @@ export component MainWindow inherits Window {
                             primary: true;
                             clicked => { root.name-changed(root.name-edit); }
                         }
+                    }
+                    Rectangle { height: 8px; }
+                    Text { text: "FRIEND CODE"; color: Theme.dim; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.friend-code;
+                            color: Theme.text;
+                            font-size: Theme.font + 1px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Btn {
+                            text: root.code-copied ? "Copied" : "Copy";
+                            width: 70px;
+                            clicked => { root.copy-friend-code(); }
+                        }
+                    }
+                    Text {
+                        text: "Send it to a friend: they add you with the + under Friends.";
+                        color: Theme.dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
                     }
                     Rectangle { height: 8px; }
                     Text { text: "PROFILE PICTURE"; color: Theme.dim; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }
