@@ -889,6 +889,21 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
+                            // on the way into a room, or why we didn't get in (the rooms stay right there)
+                            if !root.in-room && (root.joining || root.join-error != ""): HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    text: root.joining ? "Connecting…" : root.join-error;
+                                    color: root.joining ? Theme.dim : Theme.bad;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                                if root.can-retry && !root.joining: Btn {
+                                    text: "Try again";
+                                    clicked => { root.retry(); }
+                                }
+                            }
                             HorizontalLayout {
                                 spacing: 14px;
                                 vertical-stretch: 1;
@@ -1696,36 +1711,6 @@ export component MainWindow inherits Window {
             }
         }
     }
-    // no room: what happened, and where to go (the sidebar's rooms)
-    if !root.in-room: Rectangle {
-        x: 220px;
-        y: 0;
-        width: parent.width - 220px;
-        height: parent.height - 22px;
-        background: Theme.stage-bg;
-        TouchArea { } // nothing of the room underneath
-        VerticalLayout {
-            alignment: center;
-            spacing: 10px;
-            Text {
-                text: root.joining ? "Connecting…"
-                    : root.join-error != "" ? root.join-error
-                    : root.saved-rooms.length == 0 ? "Create a room with the + on the left, or paste a link a friend sent you."
-                    : "Pick a room on the left, or make a new one with the +.";
-                color: root.join-error != "" ? Theme.bad : Theme.glossy ? #9fcbeacc : Theme.dim;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-            if root.can-retry && !root.joining: HorizontalLayout {
-                alignment: center;
-                Btn {
-                    text: "Try again";
-                    clicked => { root.retry(); }
-                }
-            }
-        }
-    }
-
         // files dragged over the room
         if root.in-room && root.dropping: Rectangle {
             background: Theme.bg.with-alpha(0.85);
