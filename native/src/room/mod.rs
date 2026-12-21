@@ -78,6 +78,8 @@ pub struct Options {
     pub history: Option<std::path::PathBuf>,
     /// our friend code, told to the others in the room ("": none)
     pub friend_code: String,
+    /// the room of our phone as a microphone (phone.rs): its voice is our microphone, not played
+    pub phone_link: bool,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options> {
@@ -95,7 +97,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options> {
     let name = truncate(name.trim(), 32);
     let name = if name.is_empty() { "anon".into() } else { name };
     let history = std::env::var_os("HOTARU_HISTORY").map(std::path::PathBuf::from);
-    Ok(Options { link: link.context(format!("usage: hotaru {USAGE}"))?, name, bitrate_kbps, media: MediaSettings::default(), history, friend_code: String::new() })
+    Ok(Options { link: link.context(format!("usage: hotaru {USAGE}"))?, name, bitrate_kbps, media: MediaSettings::default(), history, friend_code: String::new(), phone_link: false })
 }
 
 /// HOTARU_DEBUG=1 prints every negotiation step.
@@ -165,6 +167,8 @@ struct App {
     avatar: Mutex<String>,
     /// our friend code (friends.rs; PROTOCOL.md: Id), so others can add us; "" = none (terminal)
     friend_code: String,
+    /// the phone-as-microphone room (Options::phone_link)
+    phone_link: bool,
     /// the stream our voice is in: "hotaru-voice-…", which tells others it's voice
     voice_msid: String,
     ice: Ice,
@@ -460,6 +464,7 @@ pub async fn run(opts: Options, ui: Arc<dyn Frontend>, mut commands: mpsc::Unbou
         voice_state: Mutex::default(),
         avatar: Mutex::default(),
         friend_code: opts.friend_code.clone(),
+        phone_link: opts.phone_link,
         voice_msid: format!("hotaru-voice-{}", uuid::Uuid::new_v4()),
         runtime: tokio::runtime::Handle::current(),
         ui,
@@ -516,6 +521,7 @@ pub async fn run(opts: Options, ui: Arc<dyn Frontend>, mut commands: mpsc::Unbou
                 Command::Leave => break,
                 Command::Resync => resync(&worker),
                 Command::Settings(media) => change_settings(&worker, media),
+                Command::SwitchMic => voice::switch_mic(&worker),
                 Command::Rebuild(name) => {
                     if let Some(peer) = worker.all_peers().into_iter().find(|p| p.name() == name) {
                         let w = worker.clone();

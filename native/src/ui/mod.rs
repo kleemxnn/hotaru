@@ -33,6 +33,7 @@ slint::include_modules!();
 mod avatar;
 mod chat;
 mod friends;
+mod phone;
 mod popout;
 mod settings;
 mod updater;
@@ -461,6 +462,15 @@ pub fn run_window() -> Result<()> {
     if !asking_name {
         open_last_room(&ui, &view, runtime.handle());
     }
+    // our phone as the microphone: waiting for it again (Settings → Audio)
+    let phone_code = view.borrow().settings.phone_mic.clone();
+    if !phone_code.is_empty() {
+        view.borrow_mut().start_phone(runtime.handle(), Some(phone_code));
+    }
+    ui.on_phone_mic({
+        let handle = runtime.handle().clone();
+        move |on| with_view(|v| if on { v.start_phone(&handle, None) } else { v.stop_phone(true) })
+    });
 
     ui.run()?;
     // the room gets a moment to say goodbye (close connections, stop sharing)
@@ -515,6 +525,7 @@ fn join_room(ui: &MainWindow, view: &Rc<RefCell<View>>, handle: &tokio::runtime:
         media: view.borrow().settings.media.clone(),
         history: Settings::history_dir(),
         friend_code: view.borrow().settings.identity.code(),
+        phone_link: false,
     };
     handle.spawn(async move {
         let result = run(opts, frontend.clone(), rx).await;
@@ -715,6 +726,8 @@ struct View {
     /// the room is telling everything again (Command::Resync): no notices for what isn't news
     quiet: bool,
     shown_call: Option<String>, // the call's room, as the room rows last showed it
+    /// our phone as the microphone (ui/phone.rs)
+    phone: Option<phone::PhoneLink>,
 }
 
 /// A call going on in a room the window doesn't show (the voice panel's "In call").
@@ -779,6 +792,7 @@ impl View {
             call: None,
             quiet: false,
             shown_call: None,
+            phone: None,
         };
         ui.set_members(ModelRc::from(view.members.clone()));
         ui.set_tiles(ModelRc::from(view.tiles.clone()));

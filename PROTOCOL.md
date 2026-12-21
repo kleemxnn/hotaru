@@ -124,6 +124,21 @@ audio track (sendonly) on each connection, and plays everyone else's.
 - Microphones use echo cancellation, noise suppression and automatic gain where available. Opus,
   mono is fine; receivers don't need to do anything special.
 
+## Phone as a microphone
+
+A phone can be a computer's microphone, with nothing new on the wire: they meet in a room of their
+own and the computer takes the phone's voice as its microphone.
+
+- The computer shows a code: 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0/O, 1/I),
+  shown as `XXXX-XXXX`. Typed back, anything but letters and digits is dropped, and it's uppercased.
+- The room: fragment `phone-mic.` + base64url (no padding) of the first 16 bytes of
+  SHA-256(`"hotaru phone mic " + CODE`), on the usual server. Everything else is an ordinary room.
+- The phone joins voice there. The computer never does: its engine for that room decodes the
+  phone's voice (`hotaru-voice-…`) into the microphone of whatever room it's in voice in, through
+  the usual volume, processing, mute and push-to-talk. Others hear the computer's voice as always.
+- One phone at a time: a second one's voice goes nowhere. The computer keeps the code, so it waits
+  for the same phone again next time, until Disconnect.
+
 ## Files (on the same `chat` channel)
 
 Files go straight from the person who shares them to each person who downloads them, over the

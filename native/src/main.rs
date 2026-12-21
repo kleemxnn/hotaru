@@ -19,6 +19,7 @@ mod events;
 mod files;
 mod friends;
 mod incoming;
+mod phone;
 mod preview;
 mod ptt;
 mod room;

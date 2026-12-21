@@ -293,6 +293,8 @@ pub(super) struct Settings {
     /// "": the theme's own; otherwise one of themes::ACCENTS
     pub(super) accent: String,
     pub(super) last_link: String,
+    /// the code our phone uses as a microphone (ui/phone.rs); "": none
+    pub(super) phone_mic: String,
     /// the sidebar's Saved rooms: the newest first
     pub(super) saved_rooms: Vec<SavedRoom>,
     /// someone's sound, by their name: (volume 0–2, 1 is 100%; muted)
@@ -367,6 +369,7 @@ impl Settings {
             theme: crate::themes::THEMES[crate::themes::index(saved["theme"].as_str().unwrap_or("dark"))].id.to_string(),
             accent: saved["accent"].as_str().filter(|a| crate::themes::valid_accent(a)).unwrap_or("").to_string(),
             last_link: saved["lastRoom"].as_str().unwrap_or("").to_string(),
+            phone_mic: saved["phoneMic"].as_str().unwrap_or("").to_string(),
             saved_rooms: saved["savedRooms"]
                 .as_array()
                 .into_iter()
@@ -522,6 +525,7 @@ impl Settings {
             "theme": self.theme,
             "accent": self.accent,
             "lastRoom": self.last_link,
+            "phoneMic": self.phone_mic,
             "savedRooms": self.saved_rooms.iter().map(|r| json!({ "link": r.link, "label": r.label, "at": r.at, "active": r.active, "pinned": r.pinned })).collect::<Vec<_>>(),
             "volumes": volumes,
             "voiceDb": self.voice_volumes,

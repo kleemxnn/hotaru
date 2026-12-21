@@ -137,6 +137,23 @@ pub(super) fn create_peer(app: &Arc<App>, id: &str, initiator: bool) -> Result<A
             .unwrap_or_else(|| "media".into());
         // their voice (PROTOCOL.md: Voice): played (and metered), never a tile or the screen's sound
         let stream = incoming_stream(&peer.webrtc, pad).unwrap_or_default();
+        if kind == "audio" && stream.starts_with("hotaru-voice-") && app.phone_link {
+            // our phone's voice: our microphone (phone.rs), not played
+            match crate::phone::feed(&pipeline, pad, &peer.key) {
+                Ok(branch) => {
+                    peer.branches.lock().unwrap().insert("voice".into(), branch);
+                }
+                Err(e) => {
+                    app.problem("phone", format!("{e:#}"));
+                    if let Ok(sink) = gst::ElementFactory::make("fakesink").property("sync", false).property("async", false).build()
+                        && pipeline.add(&sink).is_ok() && sink.sync_state_with_parent().is_ok() {
+                            let _ = pad.link(&sink.static_pad("sink").expect("fakesink has a sink pad"));
+                        }
+                }
+            }
+            app.ui.event(Event::Hearing { name: peer.name() });
+            return;
+        }
         if kind == "audio" && stream.starts_with("hotaru-voice-") {
             // heard only once we're in voice (and not deafened); who's speaking shows either way
             let silent = { let v = app.voice_state.lock().unwrap(); v.deaf || !v.on };

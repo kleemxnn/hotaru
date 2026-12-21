@@ -131,7 +131,7 @@ private fun Field(
 // home: our name (the first time), our rooms, and a new one
 
 @Composable
-fun HomeScreen(prefs: Prefs, onJoin: (RoomLink, String?) -> Unit) {
+fun HomeScreen(prefs: Prefs, onJoin: (RoomLink, String?) -> Unit, onMic: (String) -> Unit) {
     var name by remember { mutableStateOf(prefs.name) }
     var asking by remember { mutableStateOf(prefs.name.isEmpty()) }
     var rooms by remember { mutableStateOf(prefs.rooms()) }
@@ -182,6 +182,17 @@ fun HomeScreen(prefs: Prefs, onJoin: (RoomLink, String?) -> Unit) {
         }
         if (error.isNotEmpty()) Text(error, color = C.danger, fontSize = 12.sp)
         Spacer(Modifier.height(20.dp))
+        // the phone as a computer's microphone (Phone.kt): the code the computer shows
+        Text("USE AS PC MICROPHONE", color = C.dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        var code by remember { mutableStateOf(showMicCode(prefs.micCode)) }
+        val connect = { if (micCode(code) != null) onMic(code) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Field(code, { code = it.uppercase().take(9) }, "Code from Settings → Audio on the PC", Modifier.weight(1f), onDone = connect)
+            Spacer(Modifier.width(8.dp))
+            Button(shape = Square, onClick = connect, enabled = micCode(code) != null) { Text("Connect") }
+        }
+        Spacer(Modifier.height(20.dp))
         Text("ROOMS", color = C.dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         if (rooms.isEmpty()) Text("No rooms yet. Type a name above to create one, or paste a link a friend sent you.", color = C.dim, fontSize = 13.sp)
@@ -210,6 +221,45 @@ private fun ago(at: Long): String {
         m < 60 -> "$m min ago"
         m < 1440 -> "${m / 60} h ago"
         else -> "${m / 1440} d ago"
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// the phone as a computer's microphone (Phone.kt)
+
+@Composable
+fun MicScreen(room: Room, onMute: () -> Unit, onStop: () -> Unit) {
+    val s by room.state.collectAsState()
+    val pc = s.members.firstOrNull { !it.me && it.connected }
+    val muted = s.voice.muted || s.voice.deaf
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("PC microphone", color = C.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when {
+                pc == null -> "Waiting for your computer…"
+                !s.voice.on -> "Connected to ${pc.name}'s computer"
+                muted -> "Muted"
+                else -> "${pc.name}'s computer hears you"
+            },
+            color = C.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(32.dp))
+        Box(
+            Modifier.size(120.dp).clip(CircleShape).background(if (muted) C.danger else if (pc != null && s.voice.on) C.accent else C.panel2)
+                .clickable(onClick = onMute),
+            contentAlignment = Alignment.Center,
+        ) { Ic(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic, C.text, 48) }
+        Spacer(Modifier.height(12.dp))
+        Text(if (muted) "Tap to unmute" else "Tap to mute", color = C.dim, fontSize = 13.sp)
+        Spacer(Modifier.height(32.dp))
+        Text("You can lock the phone: the microphone keeps going.", color = C.dim, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(shape = Square, onClick = onStop, colors = ButtonDefaults.outlinedButtonColors(contentColor = C.danger)) { Text("Stop") }
     }
 }
 

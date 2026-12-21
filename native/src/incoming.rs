@@ -128,6 +128,11 @@ pub fn play_voice(pipeline: &gst::Pipeline, pad: &gst::Pad, out: bool, deaf: boo
     play(pipeline, pad, voice_gain, deaf, Some(meter), sink)
 }
 
+/// Decode someone's sound into `sink` (as raw audio, which the sink's caps can narrow down).
+pub fn decode_audio(pipeline: &gst::Pipeline, pad: &gst::Pad, sink: gst::Element) -> Result<Branch> {
+    play(pipeline, pad, 1.0, false, None, sink).map(|(branch, _)| branch)
+}
+
 /// `volume`: the volume element's factor (1 = as it came).
 fn play(pipeline: &gst::Pipeline, pad: &gst::Pad, volume: f64, muted: bool, meter: Option<gst::Element>, sink: gst::Element) -> Result<(Branch, gst::Element)> {
     let queue = gst::ElementFactory::make("queue").build()?;

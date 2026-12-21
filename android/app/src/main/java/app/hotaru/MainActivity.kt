@@ -25,6 +25,8 @@ object App {
     var room by mutableStateOf<Room?>(null)
     var settings by mutableStateOf(false)
     var avatar by mutableStateOf("")
+    /** the room is our computer's microphone room (Phone.kt): the microphone screen, not the room's */
+    var mic by mutableStateOf(false)
 }
 
 /** A picture from the gallery: its middle square, 96 px, as a JPEG small enough to send (as the website does). */
@@ -102,7 +104,10 @@ class MainActivity : ComponentActivity() {
                     BackHandler { App.settings = false }
                     SettingsScreen(prefs, settings, onClose = { App.settings = false })
                 } else if (room == null) {
-                    HomeScreen(prefs, onJoin = { link, label -> join(link, label) })
+                    HomeScreen(prefs, onJoin = { link, label -> join(link, label) }, onMic = { code -> useAsMic(code) })
+                } else if (App.mic) {
+                    BackHandler { moveTaskToBack(true) }
+                    MicScreen(room, onMute = { room.setMuted(!room.state.value.voice.muted) }, onStop = { leave() })
                 } else {
                     // back keeps the room going (as a call app does); leaving is the room's own button
                     BackHandler { moveTaskToBack(true) }
@@ -154,10 +159,24 @@ class MainActivity : ComponentActivity() {
         App.room = room
     }
 
+    /** Our computer's microphone: into the code's room, straight into voice (Phone.kt). */
+    private fun useAsMic(code: String) {
+        val link = micLink(code) ?: return
+        App.room?.let { leave() }
+        prefs.micCode = micCode(code) ?: ""
+        Rtc.callAudio(this, true)
+        val room = Room(applicationContext, link, prefs.name, "", label = "PC microphone")
+        room.start()
+        App.room = room
+        App.mic = true
+        joinVoice(room)
+    }
+
     private fun leave() {
         val room = App.room ?: return
         room.leave()
         App.room = null
+        App.mic = false
         CallService.update(this, mic = false, screen = false)
         Rtc.callAudio(this, false)
     }

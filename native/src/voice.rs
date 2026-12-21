@@ -133,6 +133,21 @@ impl Voice {
         Self::open(mic, self.on_speaking.clone(), self.outputs.clone(), muted, false)
     }
 
+    /// The same voice on whatever the microphone is now (a phone came or went, phone.rs): like
+    /// `restart`, but with no microphone at all it goes on listening only instead of failing.
+    pub fn switch(&self, mic: &MicSettings) -> Result<Voice> {
+        let muted = self.mute.property::<bool>("mute");
+        match Self::open(mic, self.on_speaking.clone(), self.outputs.clone(), muted, false) {
+            Ok(voice) => Ok(voice),
+            Err(e) => {
+                eprintln!("[voice] no microphone to switch to: {e:#}");
+                let mut voice = Self::open(mic, self.on_speaking.clone(), self.outputs.clone(), muted, true)?;
+                voice.mic_missing = Some(format!("{e:#}"));
+                Ok(voice)
+            }
+        }
+    }
+
     /// `silent`: no microphone, silence instead (listening only).
     fn open(mic: &MicSettings, on_speaking: OnSpeaking, outputs: Outputs, muted: bool, silent: bool) -> Result<Voice> {
         let processing = processing(mic);
@@ -252,9 +267,12 @@ impl Drop for Voice {
     }
 }
 
-/// The microphone: the one named, or the system's default. HOTARU_NO_MIC: none. HOTARU_FAKE_MIC: a steady tone
+/// The microphone: the phone when one is (phone.rs); the one named, or the system's default. HOTARU_NO_MIC: none. HOTARU_FAKE_MIC: a steady tone
 /// instead (tests).
 fn mic_source(name: &str) -> Result<gst::Element> {
+    if crate::phone::linked() {
+        return crate::phone::source(); // a phone is the microphone (phone.rs)
+    }
     if std::env::var_os("HOTARU_NO_MIC").is_some() {
         anyhow::bail!("no microphone (HOTARU_NO_MIC)"); // the tests' computer without one
     }

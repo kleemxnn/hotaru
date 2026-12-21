@@ -72,6 +72,31 @@ pub(super) fn change_settings(app: &Arc<App>, media: MediaSettings) {
     }
 }
 
+/// The microphone changed under us (our phone came or went, phone.rs): in voice, switch to it.
+pub(super) fn switch_mic(app: &Arc<App>) {
+    let mut voice = app.voice.lock().unwrap();
+    let Some(current) = voice.as_ref() else { return };
+    let was_missing = current.mic_missing().is_some();
+    match current.switch(&mic_settings(&app.media.lock().unwrap())) {
+        Ok(new) => {
+            let missing = new.mic_missing().is_some();
+            if let Some(old) = voice.replace(new) {
+                old.close();
+            }
+            drop(voice);
+            if was_missing && !missing {
+                set_voice(app, |v| v.muted = false); // muted only for having none: now we have one
+            } else if missing {
+                set_voice(app, |_| {}); // none any more: muted (set_voice)
+            }
+        }
+        Err(e) => {
+            drop(voice);
+            app.problem("voice", format!("couldn't switch the microphone: {e:#}"));
+        }
+    }
+}
+
 pub(super) fn join_voice(app: &Arc<App>) {
     if app.voice.lock().unwrap().is_some() {
         return;
@@ -88,7 +113,7 @@ pub(super) fn join_voice(app: &Arc<App>) {
         Err(e) => return app.problem("voice", format!("couldn't join voice: {e:#}")),
     };
     if let Some(why) = voice.mic_missing() {
-        app.problem("voice", format!("no microphone, so you're in voice listening only: others can't hear you ({why})"));
+        app.problem("voice", format!("no microphone, so you're in voice listening only: others can't hear you ({why}). Your phone can be one: Settings → Audio"));
     }
     *app.voice.lock().unwrap() = Some(voice);
     set_voice(app, |v| v.on = true); // muted or deafened before joining: still so
@@ -137,7 +162,7 @@ pub(super) fn set_voice(app: &Arc<App>, change: impl FnOnce(&mut VoiceState)) {
         change(&mut next);
         if no_mic && next.on && !next.muted {
             if current.muted && current.on {
-                app.problem("voice", "no microphone: plug one in, or pick one in Settings → Audio");
+                app.problem("voice", "no microphone: plug one in, pick one or use your phone in Settings → Audio");
             }
             next.muted = true;
         }

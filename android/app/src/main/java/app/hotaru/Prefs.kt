@@ -20,6 +20,11 @@ class Prefs(ctx: Context) {
         get() = p.getString("avatar", "") ?: ""
         set(v) = p.edit().putString("avatar", v).apply()
 
+    /** the last code we used as a computer's microphone (Phone.kt), "" none */
+    var micCode: String
+        get() = p.getString("micCode", "") ?: ""
+        set(v) = p.edit().putString("micCode", v).apply()
+
     fun rooms(): List<SavedRoom> = try {
         val a = JSONArray(p.getString("rooms", "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { SavedRoom(it.getString("link"), it.optString("label"), it.optLong("at")) }

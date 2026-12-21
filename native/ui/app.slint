@@ -158,6 +158,11 @@ export component MainWindow inherits Window {
     callback leave-voice();
     callback toggle-mute();
     callback toggle-deaf();
+    // our phone as the microphone (Settings → Audio): 0 none, 1 waiting with the code, 2 it's the mic
+    in property <int> phone-state;
+    in property <string> phone-code;
+    in property <string> phone-name;
+    callback phone-mic(bool);
     callback focus-changed();
     callback set-volume(string, float, bool); // someone's sound: volume, muted
 
@@ -900,6 +905,7 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                 }
                                 if root.can-retry && !root.joining: Btn {
+                                    width: 90px;
                                     text: "Try again";
                                     clicked => { root.retry(); }
                                 }
@@ -1448,6 +1454,63 @@ export component MainWindow inherits Window {
                                     clicked => { root.setting("mic", i); }
                                 }
                             }
+                        }
+                    }
+                    // or the phone: a code to type in the phone app, then it's the microphone everywhere
+                    if root.phone-state == 0: HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: "Use your phone as microphone";
+                            clicked => { root.phone-mic(true); }
+                        }
+                    }
+                    if root.phone-state == 1: VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Phone code"; color: Theme.dim; font-size: Theme.font; vertical-alignment: center; }
+                            Text {
+                                text: root.phone-code;
+                                color: Theme.accent;
+                                font-size: 18px;
+                                font-weight: 700;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Btn {
+                                width: 64px;
+                                text: "Stop";
+                                clicked => { root.phone-mic(false); }
+                            }
+                        }
+                        Text {
+                            text: root.phone-name != "" ? "Connected to " + root.phone-name + "'s phone: join voice there to start the microphone."
+                                : "In the hotaru app on your phone, tap \"Use as PC microphone\" and type this code.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if root.phone-state == 2: HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ok; }
+                        }
+                        Text {
+                            text: root.phone-name + "'s phone is your microphone";
+                            color: Theme.text;
+                            font-size: Theme.font;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Btn {
+                            width: 96px;
+                            text: "Disconnect";
+                            danger: true;
+                            clicked => { root.phone-mic(false); }
                         }
                     }
                     Check {
