@@ -329,6 +329,7 @@ pub(super) fn add_input(app: &Arc<App>, peer: &Arc<Peer>, name: &str, pay: gst::
     crate::util::set_if_supported(appsrc.upcast_ref(), "leaky-type", "downstream");
     peer.pipeline.add_many([appsrc.upcast_ref(), &pay])?;
     appsrc.link(&pay)?;
+    peer.media_pending.lock().unwrap().0.push(name.to_string());
 
     let sink = peer.webrtc.request_pad_simple("sink_%u").context("webrtcbin refused an input")?;
     if sink.find_property("msid").is_some() {
@@ -339,13 +340,17 @@ pub(super) fn add_input(app: &Arc<App>, peer: &Arc<Peer>, name: &str, pay: gst::
     transceiver.set_property("direction", WebRTCRTPTransceiverDirection::Sendonly);
     transceiver.set_property("codec-preferences", prefs);
 
-    let (weak_app, weak_peer) = (Arc::downgrade(app), Arc::downgrade(peer));
+    let (weak_app, weak_peer, input) = (Arc::downgrade(app), Arc::downgrade(peer), name.to_string());
     sink.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
         if !matches!(info.event().map(|e| e.type_()), Some(gst::EventType::Caps)) {
             return gst::PadProbeReturn::Ok;
         }
+        if let Some(peer) = weak_peer.upgrade() {
+            peer.media_pending.lock().unwrap().0.retain(|n| n != &input);
+        }
         if let (Some(app), Some(peer)) = (weak_app.upgrade(), weak_peer.upgrade())
-            && peer.media_waiting.fetch_sub(1, Ordering::SeqCst) == 1 {
+            // (saturating: the offer may have stopped waiting for us already)
+            && peer.media_waiting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)) == Ok(1) {
                 let app2 = app.clone();
                 app.runtime.spawn_blocking(move || negotiate(&app2, &peer)); // not on the media thread
             }

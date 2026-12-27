@@ -347,6 +347,9 @@ fn processing(mic: &MicSettings) -> String {
 /// Every Opus packet to every connection, stamped with its running time (all pipelines share one
 /// clock, see util::use_shared_clock), as share/ does for the screen's sound.
 fn fan_out(pipeline: &gst::Pipeline, outputs: Outputs) -> Result<()> {
+    if std::env::var_os("HOTARU_TEST_STUCK_MIC").is_some() {
+        return Ok(()); // (tests: a microphone that never sends anything)
+    }
     fan_out_sink(&pipeline.by_name("out").context("output missing")?, outputs)
 }
 

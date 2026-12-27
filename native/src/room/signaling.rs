@@ -358,8 +358,33 @@ pub(super) fn negotiate(app: &Arc<App>, peer: &Arc<Peer>) {
         return;
     }
     if peer.media_waiting.load(Ordering::SeqCst) > 0 {
-        debug(format!("peer {}: offer waits for our first audio/video data", peer.id()));
-        return; // the caps probes in add_input call us again
+        // the caps probes in add_input call us again. Not forever: an input that sends nothing
+        // (a stuck microphone, say) would hold back everything, the screen included.
+        let mut pending = peer.media_pending.lock().unwrap();
+        let first = pending.1.is_none();
+        let since = *pending.1.get_or_insert_with(std::time::Instant::now);
+        if since.elapsed() < std::time::Duration::from_secs(5) {
+            debug(format!("peer {}: offer waits for our first audio/video data ({})", peer.id(), pending.0.join(", ")));
+            drop(pending);
+            if !first {
+                return; // (the first wait's timer is already on it)
+            }
+            let (app, peer) = (app.clone(), peer.clone());
+            app.runtime.clone().spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(5100)).await;
+                if peer.media_waiting.load(Ordering::SeqCst) > 0 {
+                    // still nothing from something: give up on it (otherwise its data asked already)
+                    tokio::task::spawn_blocking(move || negotiate(&app, &peer)).await.ok();
+                }
+            });
+            return;
+        }
+        app.problem("media", format!("no data from our {} for {}: sending the rest anyway", pending.0.join(", "), peer.name()));
+        pending.0.clear();
+        pending.1 = None;
+        peer.media_waiting.store(0, Ordering::SeqCst);
+    } else {
+        peer.media_pending.lock().unwrap().1 = None;
     }
     let generation = {
         let mut nego = peer.nego.lock().unwrap();

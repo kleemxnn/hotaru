@@ -44,6 +44,7 @@ pub(super) fn create_peer(app: &Arc<App>, id: &str, initiator: bool) -> Result<A
         dc: Mutex::new(None),
         media: Mutex::new(None),
         media_waiting: AtomicU32::new(0),
+        media_pending: Mutex::default(),
         payload_types: Mutex::default(),
         branches: Mutex::default(),
         volume: Mutex::new((1.0, false)),

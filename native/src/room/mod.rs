@@ -295,6 +295,9 @@ struct Peer {
     /// our inputs waiting for their first data: offers wait for them, so webrtcbin can describe
     /// the stream properly (e.g. the H.264 details come with the first frame)
     media_waiting: AtomicU32,
+    /// which inputs those are (by name), and since when we've been waiting (an offer gives up
+    /// after a moment: one silent input mustn't hold back everything else)
+    media_pending: Mutex<(Vec<String>, Option<std::time::Instant>)>,
     /// payload types seen in either side's SDP: number → "H264/90000 packetization-mode=1;…"
     payload_types: Mutex<HashMap<u32, String>>,
     /// what we show/play of theirs, by kind ("video", "audio")
