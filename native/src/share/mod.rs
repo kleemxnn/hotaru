@@ -208,6 +208,21 @@ impl Share {
         })
     }
 
+    /// Nobody can see it: no picture made it out yet, and where it stops (None: pictures go out).
+    pub fn no_picture(&self) -> Option<String> {
+        let c = &self.counts;
+        let encoder = self.encoder.factory().map(|f| f.name().to_string()).unwrap_or_default();
+        if c.encoded.load(Ordering::Relaxed) > 0 {
+            None
+        } else if c.captured.load(Ordering::Relaxed) == 0 {
+            Some("no picture is coming from the screen capture (the desktop's screen-sharing portal or the graphics driver)".into())
+        } else if c.into_encoder.load(Ordering::Relaxed) == 0 {
+            Some("the captured picture isn't getting to the encoder (the graphics driver?)".into())
+        } else {
+            Some(format!("the {encoder} encoder isn't making any picture (the graphics driver? HOTARU_ENCODER=x264enc uses the CPU instead)"))
+        }
+    }
+
     /// Whether the encoder takes GPU frames (what `Source::open` needs to know).
     pub fn gpu_frames(&self) -> bool {
         self.gpu_frames

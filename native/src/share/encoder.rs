@@ -26,16 +26,57 @@ pub fn webrtc_profile(encoder_name: &str) -> &'static str {
     if encoder_name == "mfh264enc" { "baseline" } else { "constrained-baseline" }
 }
 
-/// The given encoder, or the best one installed.
+/// The one that worked, once found (testing takes a moment: once per run).
+static PICKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The given encoder, or the best one that works. Installed isn't enough: GStreamer remembers
+/// the GPU's encoders from when its driver could run them (another driver since, like nouveau
+/// instead of NVIDIA's, or a driver update), and such an encoder makes nothing at all, so
+/// nobody would see the share. Each is tried on a few frames first.
 pub fn pick_encoder(explicit: Option<&str>) -> Result<String> {
-    match explicit {
-        Some(name) => Ok(name.to_string()),
-        None => ENCODERS
-            .iter()
-            .find(|name| gst::ElementFactory::find(name).is_some())
-            .map(|name| name.to_string())
-            .ok_or_else(|| anyhow!("no H.264 encoder found (install gst-plugins-bad or gst-plugins-ugly)")),
+    if let Some(name) = explicit {
+        return Ok(name.to_string());
     }
+    let mut picked = PICKED.lock().unwrap();
+    if let Some(name) = picked.as_ref() {
+        return Ok(name.clone());
+    }
+    for name in ENCODERS.iter().filter(|name| gst::ElementFactory::find(name).is_some()) {
+        match works(name) {
+            Ok(()) => {
+                eprintln!("[media] encoder: {name}");
+                *picked = Some(name.to_string());
+                return Ok(name.to_string());
+            }
+            Err(e) => eprintln!("[media] the {name} encoder doesn't work here, trying the next: {e:#}"),
+        }
+    }
+    Err(anyhow!("no working H.264 encoder found (install gst-plugins-ugly for x264)"))
+}
+
+/// Can this encoder actually make H.264 here? A few small test frames through it.
+fn works(name: &str) -> Result<()> {
+    use gstreamer::prelude::*;
+    if name == "x264enc" {
+        return Ok(()); // the CPU's: nothing to go wrong
+    }
+    let pipeline = gst::parse::launch(&format!(
+        "videotestsrc num-buffers=5 ! video/x-raw,width=320,height=240,framerate=30/1 ! videoconvert ! {name} ! h264parse ! fakesink"
+    ))?
+    .downcast::<gst::Pipeline>()
+    .map_err(|_| anyhow!("not a pipeline"))?;
+    pipeline.set_state(gst::State::Playing)?;
+    let bus = pipeline.bus().ok_or_else(|| anyhow!("no bus"))?;
+    let result = match bus.timed_pop_filtered(gst::ClockTime::from_seconds(5), &[gst::MessageType::Eos, gst::MessageType::Error]) {
+        Some(msg) => match msg.view() {
+            gst::MessageView::Eos(_) => Ok(()),
+            gst::MessageView::Error(e) => Err(anyhow!("{}", e.error())),
+            _ => unreachable!(),
+        },
+        None => Err(anyhow!("made nothing in 5 s")),
+    };
+    let _ = pipeline.set_state(gst::State::Null);
+    result
 }
 
 /// Low-latency settings for live sharing: constant bitrate, no B-frames, a keyframe every 2 s.
@@ -62,5 +103,20 @@ pub fn configure_encoder(enc: &gst::Element, encoder_name: &str, bitrate_kbps: u
     };
     for (name, value) in settings {
         set_if_supported(enc, name, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_encoders_that_make_something_are_picked() {
+        gst::init().unwrap();
+        assert!(works("x264enc").is_ok());
+        assert!(works("nosuchh264enc").is_err()); // (stands in for one that can't run here)
+        assert!(works("identity").is_err()); // runs, but makes no H.264
+        let name = pick_encoder(None).unwrap();
+        assert!(ENCODERS.contains(&name.as_str()));
     }
 }

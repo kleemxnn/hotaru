@@ -63,6 +63,16 @@ pub(super) async fn start_share(app: &Arc<App>) {
         share.set_audio_target(target);
     }
     *app.share.lock().unwrap() = Some(share);
+    // sharing, but does any picture come out? Without one nobody sees anything (and nothing says so)
+    let weak = Arc::downgrade(app);
+    app.runtime.spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        let Some(app) = weak.upgrade() else { return };
+        let why = app.share.lock().unwrap().as_ref().and_then(|s| s.no_picture());
+        if let Some(why) = why {
+            app.problem("media", format!("nobody can see your screen: {why}"));
+        }
+    });
     let peers: Vec<_> = app.peers.lock().unwrap().values().cloned().collect();
     for peer in peers {
         attach_media(app, &peer);
