@@ -268,6 +268,18 @@ pub(super) fn create_peer(app: &Arc<App>, id: &str, initiator: bool) -> Result<A
                             break;
                         }
                 }
+                // the network side stopped ("not-linked" and the like): nothing more comes from
+                // them on this connection, though it still looks connected. A fresh one, as
+                // when a connection fails (webrtcbin can get here on its own: an upstream bug)
+                gst::MessageView::Error(e) if msg.src().is_some_and(|s| s.path_string().contains("TransportReceiveBin")) => {
+                    debug(format!("peer {peer_id}: transport stopped: {} ({:?})", e.error(), e.debug()));
+                    if let Some((app, peer)) = get()
+                        && peer.can_rebuild.load(Ordering::SeqCst) && !peer.retired.load(Ordering::SeqCst) {
+                            app.ui.event(Event::Problem("webrtc", format!("the connection to {} broke: making a fresh one", peer.name())));
+                            let app2 = app.clone();
+                            app.runtime.spawn_blocking(move || super::rebuild(&app2, &peer));
+                        }
+                }
                 gst::MessageView::Error(e) => ui.event(Event::Problem("webrtc", format!("peer {peer_id}: {} ({:?})", e.error(), e.debug()))),
                 gst::MessageView::Warning(w) => debug(format!("peer {peer_id} warning: {} ({:?})", w.error(), w.debug())),
                 gst::MessageView::Eos(_) => break,
@@ -296,4 +308,16 @@ pub(super) fn create_peer(app: &Arc<App>, id: &str, initiator: bool) -> Result<A
         negotiate(app, &peer); // in case webrtcbin's request came before we were ready
     }
     Ok(peer)
+}
+
+/// (tests: /break) The network side errors out the way webrtcbin's "not-linked" does.
+pub(super) fn break_transport(peer: &Peer) {
+    let mut it = peer.webrtc.downcast_ref::<gst::Bin>().expect("webrtcbin is a bin").iterate_recurse();
+    while let Ok(Some(e)) = it.next() {
+        if e.name().starts_with("nicesrc") && e.path_string().contains("TransportReceiveBin") {
+            let msg = gst::message::Error::builder(gst::StreamError::Failed, "Internal data stream error.").src(&e).debug("streaming stopped, reason not-linked (-1)").build();
+            let _ = peer.pipeline.post_message(msg);
+            return;
+        }
+    }
 }

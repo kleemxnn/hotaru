@@ -383,6 +383,8 @@ pub async fn join(args: impl Iterator<Item = String>) -> Result<()> {
                 cmd if cmd.starts_with("/avatar") => Command::Avatar(cmd[7..].trim().into()), // (tests)
                 "/leavevoice" => Command::LeaveVoice,
                 "/resync" => Command::Resync,
+                // (tests: each connection's network side errors out, as webrtcbin sometimes does)
+                "/break" => Command::Break,
                 "/mute" => Command::Mute(true),
                 "/unmute" => Command::Mute(false),
                 "/deaf" => Command::Deafen(true),
@@ -522,6 +524,11 @@ pub async fn run(opts: Options, ui: Arc<dyn Frontend>, mut commands: mpsc::Unbou
                 Command::Resync => resync(&worker),
                 Command::Settings(media) => change_settings(&worker, media),
                 Command::SwitchMic => voice::switch_mic(&worker),
+                Command::Break => {
+                    for peer in worker.peers.lock().unwrap().values() {
+                        connection::break_transport(peer);
+                    }
+                }
                 Command::Rebuild(name) => {
                     if let Some(peer) = worker.all_peers().into_iter().find(|p| p.name() == name) {
                         let w = worker.clone();

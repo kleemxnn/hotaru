@@ -25,6 +25,11 @@ impl Branch {
     /// Take the elements out of the pipeline. Their input then goes to a sink that drops
     /// everything (an unlinked pad would be an error if anything still arrived on it).
     pub fn remove(self, pipeline: &gst::Pipeline) {
+        // dropped from here on: while it's unlinked (until the sink below), anything that still
+        // came would be "not-linked", which stops all of this person's media (webrtcbin's whole
+        // transport), not just this stream
+        // (only until then: webrtcbin can hand the same pad back later, for a new branch)
+        let gap = self.pad.add_probe(gst::PadProbeType::BUFFER | gst::PadProbeType::BUFFER_LIST, |_, _| gst::PadProbeReturn::Drop);
         if let Some(peer) = self.pad.peer() {
             let _ = self.pad.unlink(&peer);
         }
@@ -36,6 +41,9 @@ impl Branch {
             && pipeline.add(&sink).is_ok() && sink.sync_state_with_parent().is_ok() {
                 let _ = self.pad.link(&sink.static_pad("sink").expect("fakesink has a sink pad"));
             }
+        if let Some(gap) = gap {
+            self.pad.remove_probe(gap);
+        }
     }
 }
 

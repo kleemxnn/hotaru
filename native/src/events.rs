@@ -213,6 +213,8 @@ pub enum Command {
     Settings(MediaSettings),
     /// the microphone changed (our phone came or went, phone.rs): in voice, switch to it
     SwitchMic,
+    /// (tests) each connection's network side errors out, as webrtcbin sometimes does
+    Break,
     /// tests (the terminal's /rebuild NAME): act as if our connection to them failed
     Rebuild(String),
     /// tell everything again as it is now: who's here, voices, pictures, screens, the chat (the
